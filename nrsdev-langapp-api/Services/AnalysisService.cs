@@ -39,7 +39,12 @@ public class AnalysisService(IChatClient chat) : IAnalysisService
             in the target language. Do not give one correction for each question, instead address
             the overall patterns, not each mistake.
 
-            Do not try to add formatting, just use plain text. Do not use * for emphasis, and definitely avoid em dashes.
+            Do not try to add formatting, just use plain text.
+            Do not use * for emphasis, and definitely avoid em dashes.
+            Avoid overusing 。character, especially when it's just a single sentence wrapped in 「 and 」.
+            Definitely include Japanese text in the explanations and use Kanjis when appropriate. Format Japanese text such 
+            that the kanji part of the word is preceded by (, followed by :, and then the reading follows which is in turn followed by a ),
+            example: (大:おお)きい. This format will be used to parse it later.
 
             USER RESPONSES:
             {string.Join("\n---\n", userResponses)}
@@ -51,7 +56,7 @@ public class AnalysisService(IChatClient chat) : IAnalysisService
         {
             throw new InvalidOperationException("Empty analysis from LLM");
         }
-
+Console.WriteLine(response.Text); // TODO: remove
         return new AnalysisResult(response.Text);
     }
 }

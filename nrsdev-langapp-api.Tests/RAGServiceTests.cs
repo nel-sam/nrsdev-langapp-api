@@ -303,7 +303,7 @@ public class RAGServiceTests
     private static SessionEmbedding MakeStoredRaw(string summary, string embeddingJson)
         => new(UserName, summary, embeddingJson, DateTime.Now);
 
-    private static string UserOf(SessionEmbedding se) => se.UserName;
+    private static string UserOf(SessionEmbedding se) => se.UserId;
     private static string SummaryOf(SessionEmbedding se) => se.Summary;
     private static DateTime CreatedAtOf(SessionEmbedding se) => se.CreatedAt;
 

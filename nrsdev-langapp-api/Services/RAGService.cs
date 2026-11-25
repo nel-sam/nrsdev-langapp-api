@@ -9,7 +9,7 @@ public class RAGService(IEmbeddingService embeddingService, ISessionEmbeddingRep
 {
     const int TOP_K_RETRIEVAL_COUNT = 3;
 
-    public async Task SaveAsync(string userName, List<QuestionResult> questionResults)
+    public async Task SaveAsync(string userId, List<QuestionResult> questionResults)
     {
         var sessionEmbeddings = new List<SessionEmbedding>();
 
@@ -20,7 +20,7 @@ public class RAGService(IEmbeddingService embeddingService, ISessionEmbeddingRep
             var embeddingJson = JsonSerializer.Serialize(embeddings);
 
             sessionEmbeddings.Add(new SessionEmbedding(
-                userName,
+                userId,
                 summary,
                 embeddingJson,
                 DateTime.Now

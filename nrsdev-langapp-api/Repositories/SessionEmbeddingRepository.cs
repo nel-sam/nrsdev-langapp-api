@@ -1,4 +1,3 @@
-using System.Text.Json;
 using Dapper;
 using Data;
 using Interfaces;
@@ -16,8 +15,8 @@ public class SessionEmbeddingRepository(IDbConnectionFactory factory) : ISession
         {
             await connection.ExecuteAsync(
             """
-            INSERT INTO session_embeddings (UserName, Summary, CreatedAt, Embedding)
-            VALUES (@UserName, @Summary, @CreatedAt, @Embedding)
+            INSERT INTO session_embeddings (UserId, Summary, CreatedAt, Embedding)
+            VALUES (@UserId, @Summary, @CreatedAt, @Embedding)
             """,
                 sessionEmbeddings,
                 transaction
@@ -32,17 +31,17 @@ public class SessionEmbeddingRepository(IDbConnectionFactory factory) : ISession
         }
     }
 
-    public async Task<IEnumerable<SessionEmbedding>> GetAllForUserAsync(string userName)
+    public async Task<IEnumerable<SessionEmbedding>> GetAllForUserAsync(string userId)
     {
         using var connection = factory.CreateConnection();
 
         return await connection.QueryAsync<SessionEmbedding>(
            """
-            SELECT UserName, Summary, Embedding, CreatedAt
+            SELECT UserId, Summary, Embedding, CreatedAt
             FROM session_embeddings
-            WHERE UserName = @UserName
+            WHERE UserId = @UserId
             """,
-           new { UserName = userName }
+           new { UserId = userId }
        );
     }
 }

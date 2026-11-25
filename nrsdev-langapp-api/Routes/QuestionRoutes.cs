@@ -7,7 +7,7 @@ public static class QuestionRoutes
 {
     public static void MapQuestionRoutes(this IEndpointRouteBuilder app)
     {
-        // TOOD: add support for other languages
+        // TOOD: This is deprecated and should be removed once all apps use the new endpoint
         app.MapGet("/questions/{language}", async (string language) =>
         {
             var json = await File.ReadAllTextAsync("TempData/questions-jp.json");
@@ -19,5 +19,8 @@ public static class QuestionRoutes
             return questions;
         })
         .WithName("GetQuestions");
+
+        // TODO: create endpoint that looks at the user's history and 
+        // returns a list of test-abilities that have been historically weak on
     }
 }
