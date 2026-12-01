@@ -56,7 +56,7 @@ public class AnalysisService(IChatClient chat) : IAnalysisService
         {
             throw new InvalidOperationException("Empty analysis from LLM");
         }
-Console.WriteLine(response.Text); // TODO: remove
+
         return new AnalysisResult(response.Text);
     }
 }

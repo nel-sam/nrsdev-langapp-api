@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Authentication.JwtBearer;
 using System.Threading.RateLimiting;
 using Interfaces;
 using Routes;
@@ -13,7 +14,7 @@ builder.Services.AddOpenApi();
 
 // Add core via extension method
 builder.Services.AddCoreServices(builder.Configuration);
-
+builder.Services.AddAuth(builder.Configuration);
 builder.Services.AddAzureOpenAi(builder.Configuration); 
 builder.Services.AddSingleton<IAnalysisService, AnalysisService>();
 
@@ -37,6 +38,8 @@ builder.Services.AddRateLimiter(options =>
 });
 
 var app = builder.Build();
+app.UseAuthentication();
+app.UseAuthorization();
 
 await app.InitializeSchema();
 app.UseRateLimiter();
@@ -54,7 +57,7 @@ app.UseHttpsRedirection();
 
 // Map API routes
 var api = app.MapGroup("/api");
-api.MapQuestionRoutes();
 api.MapResultRoutes();
+api.MapConfigRoutes();
 
 app.Run();

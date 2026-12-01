@@ -1,6 +1,6 @@
 @nrsdev_langapp_api_HostAddress = http://localhost:5030
 
-GET {{nrsdev_langapp_api_HostAddress}}/api/questions/jp
+GET {{nrsdev_langapp_api_HostAddress}}/api/config
 Accept: application/json
 
 ###
