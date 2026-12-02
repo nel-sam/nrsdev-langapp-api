@@ -49,7 +49,7 @@ public static class ResultRoutes
             // Calls LLM to analyze the results and provide feedback, recommendations, and next steps
             var result = await llmService.AnalyzeAsync(
                 request.TargetLanguage, 
-                "A1", // TODO: this should be determined somehow
+                "N5", // TODO: this should be determined somehow
                 request.NativeLanguage,
                 request.Results,
                 similarHistory

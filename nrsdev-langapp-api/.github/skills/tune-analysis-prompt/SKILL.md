@@ -48,7 +48,7 @@ bundled samples use three of them. Stop the app and wait, or temporarily raise
 - [ ] Doesn't enumerate each wrong answer individually
 - [ ] Near-perfect session gets encouraging, forward-looking advice rather than invented errors
 - [ ] No `*`, `#`, `-` bullets, or `—` in the text
-- [ ] Level-appropriate (currently hardcoded to `"A1"` in `ResultRoutes.cs`)
+- [ ] Level-appropriate (currently hardcoded to `"N5"` in `ResultRoutes.cs`)
 
 ## Adding a sample
 

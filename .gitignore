@@ -1,3 +1,5 @@
 /nrsdev-langapp-api.Tests/bin
 /nrsdev-langapp-api.Tests/obj
 nrsdev-langapp-api/LangApps.db
+/nrsdev-langapp-api.Evals/obj
+/nrsdev-langapp-api.Evals/bin

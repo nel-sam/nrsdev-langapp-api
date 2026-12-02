@@ -46,8 +46,14 @@ public class LlmService(IChatClient chat) : ILlmService
             that the kanji part of the word is preceded by (, followed by :, and then the reading follows which is in turn followed by a ),
             example: (大:おお)きい. This format will be used to parse it later.
 
+            You are being provided RELATED PAST ATTEMPTS data to be used to help in your analysis. Do not directly comment on the past events
+            except when it makes sense to do so as added context for the recommendations.
+
             USER RESPONSES:
             {string.Join("\n---\n", userResponses)}
+
+            RELATED PAST ATTEMPTS
+            {string.Join("\n---\n", similarHistory.Select((sm) => sm.SessionEmbedding.Summary))}
             """;
 
         var response = await chat.GetResponseAsync([new ChatMessage(ChatRole.System, prompt)], null, ct);
