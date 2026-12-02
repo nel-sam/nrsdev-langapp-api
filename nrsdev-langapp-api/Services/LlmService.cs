@@ -6,7 +6,7 @@ using System.Text.Json;
 
 namespace Services;
 
-public class AnalysisService(IChatClient chat) : IAnalysisService
+public class LlmService(IChatClient chat) : ILlmService
 {
     public async Task<AnalysisResult> AnalyzeAsync(
         string targetLanguage,

@@ -21,7 +21,7 @@ public static class CoreServiceCollectionExtensions
         services.AddSingleton<IDbConnectionFactory>(new SqlLiteConnectionFactory(connectionString));
         services.AddSingleton<ISessionEmbeddingRepository, SessionEmbeddingRepository>();
         services.AddSingleton<IEmbeddingService, EmbeddingService>();
-        services.AddSingleton<IRAGService, RAGService>();
+        services.AddSingleton<IRagService, RagService>();
         return services;
     }
 

@@ -9,7 +9,7 @@ using Xunit;
 namespace nrsdev_langapp_api.Tests;
 
 /// <summary>
-/// Tests for <see cref="RAGService"/>.
+/// Tests for <see cref="RagService"/>.
 ///
 /// ASSUMPTIONS (adjust the helpers at the bottom if your types differ):
 ///  - IEmbeddingService.EmbedAsync(string) returns Task&lt;float[]&gt;
@@ -27,7 +27,7 @@ public class RAGServiceTests
     private readonly Mock<IEmbeddingService> _embeddingService = new();
     private readonly Mock<ISessionEmbeddingRepository> _repository = new();
 
-    private RAGService CreateSut() => new(_embeddingService.Object, _repository.Object);
+    private RagService CreateSut() => new(_embeddingService.Object, _repository.Object);
 
     // ---------------------------------------------------------------------
     // SaveAsync

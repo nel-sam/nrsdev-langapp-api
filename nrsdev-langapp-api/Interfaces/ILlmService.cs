@@ -3,7 +3,7 @@ using Models;
 
 namespace Interfaces;
 
-public interface IAnalysisService
+public interface ILlmService
 {
     Task<AnalysisResult> AnalyzeAsync(
         string targetLanguage,

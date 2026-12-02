@@ -5,7 +5,7 @@ using Models;
 
 namespace Services;
 
-public class RAGService(IEmbeddingService embeddingService, ISessionEmbeddingRepository sessionEmbeddingRepository) : IRAGService
+public class RagService(IEmbeddingService embeddingService, ISessionEmbeddingRepository sessionEmbeddingRepository) : IRagService
 {
     const int TOP_K_RETRIEVAL_COUNT = 3;
 

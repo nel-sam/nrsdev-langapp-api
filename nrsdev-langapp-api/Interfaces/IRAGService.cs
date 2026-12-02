@@ -3,7 +3,7 @@ using Models;
 
 namespace Interfaces;
 
-public interface IRAGService
+public interface IRagService
 {
     Task SaveAsync(string userName, List<QuestionResult> questionResults);
 

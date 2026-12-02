@@ -16,7 +16,7 @@ builder.Services.AddOpenApi();
 builder.Services.AddCoreServices(builder.Configuration);
 builder.Services.AddAuth(builder.Configuration);
 builder.Services.AddAzureOpenAi(builder.Configuration); 
-builder.Services.AddSingleton<IAnalysisService, AnalysisService>();
+builder.Services.AddSingleton<ILlmService, LlmService>();
 
 builder.Services.AddRateLimiter(options =>
 {

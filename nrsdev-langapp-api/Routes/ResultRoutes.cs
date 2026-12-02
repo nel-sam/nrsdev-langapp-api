@@ -13,7 +13,7 @@ public static class ResultRoutes
 {
     public static void MapResultRoutes(this IEndpointRouteBuilder app)
     {
-        app.MapPost("/results", async (ResultRequest request, IAnalysisService analysisService, IRAGService ragService, HttpContext context) =>
+        app.MapPost("/results", async (ResultRequest request, ILlmService llmService, IRagService ragService, HttpContext context) =>
         {
 
             // The next few lines is where the RAG magic happens
@@ -46,7 +46,8 @@ public static class ResultRoutes
             // call to the LLM (via the analysisService)
             var similarHistory = userId is null ? [] : await ragService.GetAsync(userId, request.Results);
 
-            var result = await analysisService.AnalyzeAsync(
+            // Calls LLM to analyze the results and provide feedback, recommendations, and next steps
+            var result = await llmService.AnalyzeAsync(
                 request.TargetLanguage, 
                 "A1", // TODO: this should be determined somehow
                 request.NativeLanguage,
