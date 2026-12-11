@@ -11,11 +11,11 @@ public static class CoreServiceCollectionExtensions
     public static IServiceCollection AddCoreServices(this IServiceCollection services, IConfiguration config)
     {
         // Sqlite setup
-        var connectionString = config.GetConnectionString("Default");
+        var connectionString = config.GetConnectionString("SQLiteDefault");
 
         if (string.IsNullOrWhiteSpace(connectionString))
         {
-            throw new InvalidOperationException("Default ConnectionString is not configured.");
+            throw new InvalidOperationException("SQLiteDefault ConnectionString is not configured.");
         }
 
         services.AddSingleton<IDbConnectionFactory>(new SqlLiteConnectionFactory(connectionString));

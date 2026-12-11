@@ -37,7 +37,22 @@ builder.Services.AddRateLimiter(options =>
     );
 });
 
+builder.Services.AddCors(options =>
+{
+    options.AddPolicy("NaleluDev", policy =>
+        policy.WithOrigins("http://localhost:5173")
+              .AllowAnyHeader()
+              .AllowAnyMethod());
+});
+
 var app = builder.Build();
+
+// Only needed for testing the app in a browser locally; native mobile clients don't use CORS.
+if (app.Environment.IsDevelopment())
+{
+    app.UseCors("NaleluDev");
+}
+
 app.UseAuthentication();
 app.UseAuthorization();
 

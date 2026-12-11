@@ -72,7 +72,7 @@ the existing namespace of the folder you're adding to.
 
 | Key | Purpose |
 |---|---|
-| `ConnectionStrings:Default` | SQLite path, e.g. `Data Source=LangApps.db` |
+| `ConnectionStrings:SQLiteDefault` | SQLite path, e.g. `Data Source=LangApps.db` |
 | `AzureOpenAi:Endpoint` | Azure OpenAI resource URL |
 | `AzureOpenAi:ApiKey` | **Secret** |
 | `AzureOpenAi:Deployment` | Model deployment name |
