@@ -3,3 +3,4 @@
 nrsdev-langapp-api/LangApps.db
 /nrsdev-langapp-api.Evals/obj
 /nrsdev-langapp-api.Evals/bin
+.DS_Store
