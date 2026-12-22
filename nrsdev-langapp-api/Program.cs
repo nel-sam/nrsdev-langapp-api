@@ -15,6 +15,7 @@ builder.Services.AddOpenApi();
 // Add core via extension method
 builder.Services.AddCoreServices(builder.Configuration);
 builder.Services.AddAuth(builder.Configuration);
+builder.Services.AddStudyMixes(builder.Configuration);
 builder.Services.AddAzureOpenAi(builder.Configuration); 
 builder.Services.AddSingleton<ILlmService, LlmService>();
 

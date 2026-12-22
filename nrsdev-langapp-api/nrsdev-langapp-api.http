@@ -19,3 +19,8 @@ Content-Type: application/json
         }
     ]
 }
+###
+
+# An app that identifies itself also gets its study-session tuning.
+GET {{nrsdev_langapp_api_HostAddress}}/api/config?app=navika
+Accept: application/json

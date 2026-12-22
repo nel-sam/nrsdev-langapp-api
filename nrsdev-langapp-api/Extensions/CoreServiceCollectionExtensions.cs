@@ -2,6 +2,7 @@ using Data;
 using Interfaces;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.IdentityModel.Tokens;
+using Models;
 using Services;
 
 namespace Extensions;
@@ -22,6 +23,16 @@ public static class CoreServiceCollectionExtensions
         services.AddSingleton<ISessionEmbeddingRepository, SessionEmbeddingRepository>();
         services.AddSingleton<IEmbeddingService, EmbeddingService>();
         services.AddSingleton<IRagService, RagService>();
+        return services;
+    }
+
+    /// <summary>
+    /// Each app's study-session tuning, sent by GET /api/config?app=…
+    /// Optional: an app with no entry keeps its own tuning.
+    /// </summary>
+    public static IServiceCollection AddStudyMixes(this IServiceCollection services, IConfiguration config)
+    {
+        services.Configure<StudyMixOptions>(config.GetSection(StudyMixOptions.SectionName));
         return services;
     }
 
