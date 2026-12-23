@@ -9,25 +9,25 @@ public sealed class InMemoryUserRepository : IUserRepository
 {
     public ConcurrentDictionary<string, AppUser> Users { get; } = new();
 
-    public Task<AppUser?> GetByOidAsync(string entraOid, CancellationToken ct = default) =>
-        Task.FromResult(Users.TryGetValue(entraOid, out var user) ? user : null);
+    public Task<AppUser?> GetByAuthUserIdAsync(string authUserId, CancellationToken ct = default) =>
+        Task.FromResult(Users.TryGetValue(authUserId, out var user) ? user : null);
 
-    public Task<AppUser> GetOrCreateAsync(string entraOid, string? email, string? displayName, string? identityProvider, CancellationToken ct = default) =>
+    public Task<AppUser> GetOrCreateAsync(string authUserId, string? email, string? displayName, string? identityProvider, CancellationToken ct = default) =>
         Task.FromResult(Users.AddOrUpdate(
-            entraOid,
-            _ => new AppUser(Guid.NewGuid(), entraOid, email, displayName, identityProvider, false, null, DateTimeOffset.UtcNow),
+            authUserId,
+            _ => new AppUser(Guid.NewGuid(), authUserId, email, displayName, identityProvider, false, null, DateTimeOffset.UtcNow),
             (_, u) => u with { Email = email ?? u.Email, DisplayName = displayName ?? u.DisplayName, IdentityProvider = identityProvider ?? u.IdentityProvider }));
 
     public Task SetProAsync(Guid userId, bool isPro, DateTimeOffset? expiresAt, CancellationToken ct = default)
     {
         var user = Users.Values.Single(u => u.Id == userId);
-        Users[user.EntraOid] = user with { IsPro = isPro, ProExpiresAt = expiresAt };
+        Users[user.AuthUserId] = user with { IsPro = isPro, ProExpiresAt = expiresAt };
         return Task.CompletedTask;
     }
 
     public Task DeleteAsync(Guid userId, CancellationToken ct = default)
     {
-        foreach (var user in Users.Values.Where(u => u.Id == userId).ToList()) Users.TryRemove(user.EntraOid, out _);
+        foreach (var user in Users.Values.Where(u => u.Id == userId).ToList()) Users.TryRemove(user.AuthUserId, out _);
         return Task.CompletedTask;
     }
 }
@@ -171,10 +171,22 @@ public sealed class FakeCleanup : IExternalAccountCleanup
     public List<string> Deleted { get; } = [];
     public bool Fail { get; set; }
 
-    public Task DeleteAsync(string entraOid, CancellationToken ct = default)
+    public Task DeleteAsync(string authUserId, CancellationToken ct = default)
     {
-        if (Fail) throw new HttpRequestException("Graph is down");
-        Deleted.Add(entraOid);
+        if (Fail) throw new HttpRequestException("Clerk is down");
+        Deleted.Add(authUserId);
         return Task.CompletedTask;
+    }
+}
+
+public sealed class FakeUserProfiles : IUserProfiles
+{
+    public UserProfile? Profile { get; set; } = new("test@example.com", "Test User");
+    public int Calls { get; private set; }
+
+    public Task<UserProfile?> GetCallerAsync(CancellationToken ct = default)
+    {
+        Calls++;
+        return Task.FromResult(Profile);
     }
 }

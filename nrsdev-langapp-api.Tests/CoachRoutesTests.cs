@@ -42,10 +42,10 @@ public sealed class CoachRoutesTests
     {
         using var api = new ApiFactory();
 
-        (await Analyze(api.ClientFor("oid-1"))).EnsureSuccessStatusCode();
+        (await Analyze(api.ClientFor("user_1"))).EnsureSuccessStatusCode();
 
         var job = Assert.Single(api.SaveQueue.Jobs);
-        Assert.Equal(api.Users.Users["oid-1"].Id, job.UserId);
+        Assert.Equal(api.Users.Users["user_1"].Id, job.UserId);
         Assert.Equal("nalelu", job.App);
         Assert.Equal(2, job.Results.Count);
         Assert.NotNull(job.Embeddings);
@@ -56,11 +56,11 @@ public sealed class CoachRoutesTests
     public async Task LoggedIn_GetsPastAnswersAndDrillHistory_WhenProIsNotRequired()
     {
         using var api = new ApiFactory();
-        var user = await api.Users.GetOrCreateAsync("oid-1", null, null, null);
+        var user = await api.Users.GetOrCreateAsync("user_1", null, null, null);
         await api.CoachAnswers.AddAsync([new CoachAnswer(user.Id, "nalelu", "JP", "past", "が", "は", [1f, 0f], DateTimeOffset.UtcNow)]);
         await api.History.AddEventsAsync(user.Id, "nalelu", [new StudyEventDto(Guid.NewGuid(), "kanji", "猫", "c", DateTimeOffset.UtcNow.AddHours(-1))]);
 
-        (await Analyze(api.ClientFor("oid-1"))).EnsureSuccessStatusCode();
+        (await Analyze(api.ClientFor("user_1"))).EnsureSuccessStatusCode();
 
         var call = Assert.Single(api.Llm.Calls);
         Assert.All(call.Similar, s => Assert.Equal("past", Assert.Single(s.Similar).Answer.Question));
@@ -103,7 +103,7 @@ public sealed class CoachRoutesTests
     {
         using var api = new ApiFactory(new() { ["Features:AuthEnabled"] = "false" });
 
-        (await Analyze(api.ClientFor("oid-1"))).EnsureSuccessStatusCode();
+        (await Analyze(api.ClientFor("user_1"))).EnsureSuccessStatusCode();
 
         Assert.Empty(api.Users.Users);
         Assert.Empty(api.SaveQueue.Jobs);
@@ -129,7 +129,7 @@ public sealed class CoachRoutesTests
     public async Task FreeUser_IsLimitedPerDay()
     {
         using var api = new ApiFactory(new() { ["Llm:FreeDailyAnalyses"] = "2" });
-        var client = api.ClientFor("oid-1");
+        var client = api.ClientFor("user_1");
 
         (await Analyze(client)).EnsureSuccessStatusCode();
         (await Analyze(client)).EnsureSuccessStatusCode();
@@ -138,7 +138,7 @@ public sealed class CoachRoutesTests
         Assert.Equal(HttpStatusCode.TooManyRequests, third.StatusCode);
         Assert.Equal(2, api.Llm.Calls.Count);
         // Another user still has their quota.
-        (await Analyze(api.ClientFor("oid-2"))).EnsureSuccessStatusCode();
+        (await Analyze(api.ClientFor("user_2"))).EnsureSuccessStatusCode();
     }
 
     [Fact]
@@ -161,8 +161,8 @@ public sealed class CoachRoutesTests
         api.Llm.TokensPerCall = 100;
 
         (await Analyze(api.ClientFor(null))).EnsureSuccessStatusCode();
-        (await Analyze(api.ClientFor("oid-1"))).EnsureSuccessStatusCode();
-        var third = await Analyze(api.ClientFor("oid-2"));
+        (await Analyze(api.ClientFor("user_1"))).EnsureSuccessStatusCode();
+        var third = await Analyze(api.ClientFor("user_2"));
 
         Assert.Equal(HttpStatusCode.ServiceUnavailable, third.StatusCode);
     }
@@ -178,7 +178,7 @@ public sealed class CoachRoutesTests
 
         Assert.Equal(HttpStatusCode.TooManyRequests, (await Analyze(client)).StatusCode);
         // Logged-in users are limited by their quota, not by IP.
-        (await Analyze(api.ClientFor("oid-1"))).EnsureSuccessStatusCode();
+        (await Analyze(api.ClientFor("user_1"))).EnsureSuccessStatusCode();
     }
 
     [Fact]

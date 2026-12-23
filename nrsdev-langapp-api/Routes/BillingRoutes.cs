@@ -17,7 +17,7 @@ public sealed record RevenueCatEvent(
 
 /// <summary>
 /// RevenueCat tells the API when Pro starts, renews or ends. The API trusts
-/// only this, never the app, for Pro. app_user_id is the Entra oid.
+/// only this, never the app, for Pro. app_user_id is the Clerk user id.
 /// </summary>
 public static class BillingRoutes
 {
@@ -51,7 +51,7 @@ public static class BillingRoutes
             }
             else if (e.Type == "EXPIRATION")
             {
-                var user = await users.GetByOidAsync(e.AppUserId, ct);
+                var user = await users.GetByAuthUserIdAsync(e.AppUserId, ct);
                 if (user is not null) await users.SetProAsync(user.Id, false, expires, ct);
             }
             // CANCELLATION and BILLING_ISSUE keep Pro until it expires; TEST and others need nothing.

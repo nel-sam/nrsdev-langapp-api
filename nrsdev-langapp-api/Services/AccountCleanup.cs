@@ -1,7 +1,5 @@
 using System.Net;
 using System.Net.Http.Headers;
-using Azure.Core;
-using Azure.Identity;
 using Microsoft.Extensions.Options;
 using Models;
 
@@ -10,32 +8,27 @@ namespace Services;
 /// <summary>Deletes what an account has outside the database.</summary>
 public interface IExternalAccountCleanup
 {
-    /// <summary>Deletes the account of <paramref name="entraOid"/>. Throws when it could not.</summary>
-    Task DeleteAsync(string entraOid, CancellationToken ct = default);
+    /// <summary>Deletes the account of <paramref name="authUserId"/>. Throws when it could not.</summary>
+    Task DeleteAsync(string authUserId, CancellationToken ct = default);
 }
 
-/// <summary>Deletes the user from the Entra External ID tenant through Microsoft Graph.</summary>
-public sealed class EntraUserCleanup(
+/// <summary>Deletes the user from Clerk through the Backend API.</summary>
+public sealed class ClerkUserCleanup(
     IHttpClientFactory httpClients,
     IOptions<AccountDeletionOptions> options,
-    ILogger<EntraUserCleanup> logger) : IExternalAccountCleanup
+    ILogger<ClerkUserCleanup> logger) : IExternalAccountCleanup
 {
-    private static readonly string[] GraphScopes = ["https://graph.microsoft.com/.default"];
-
-    public async Task DeleteAsync(string entraOid, CancellationToken ct = default)
+    public async Task DeleteAsync(string authUserId, CancellationToken ct = default)
     {
-        var o = options.Value;
-        if (string.IsNullOrEmpty(o.GraphTenantId) || string.IsNullOrEmpty(o.GraphClientId) || string.IsNullOrEmpty(o.GraphClientSecret))
+        var key = options.Value.ClerkSecretKey;
+        if (string.IsNullOrEmpty(key))
         {
-            logger.LogError("AccountDeletion:Graph* is not configured: Entra user {Oid} was not deleted", entraOid);
+            logger.LogError("AccountDeletion:ClerkSecretKey is not configured: Clerk user {UserId} was not deleted", authUserId);
             return;
         }
 
-        var credential = new ClientSecretCredential(o.GraphTenantId, o.GraphClientId, o.GraphClientSecret);
-        var token = await credential.GetTokenAsync(new TokenRequestContext(GraphScopes), ct);
-
-        using var request = new HttpRequestMessage(HttpMethod.Delete, $"https://graph.microsoft.com/v1.0/users/{Uri.EscapeDataString(entraOid)}");
-        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token.Token);
+        using var request = new HttpRequestMessage(HttpMethod.Delete, $"https://api.clerk.com/v1/users/{Uri.EscapeDataString(authUserId)}");
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", key);
         using var response = await httpClients.CreateClient().SendAsync(request, ct);
 
         // 404: already gone.
@@ -43,13 +36,13 @@ public sealed class EntraUserCleanup(
     }
 }
 
-/// <summary>Deletes the RevenueCat customer, whose app user id is the oid.</summary>
+/// <summary>Deletes the RevenueCat customer, whose app user id is the Clerk user id.</summary>
 public sealed class RevenueCatCustomerCleanup(
     IHttpClientFactory httpClients,
     IOptions<AccountDeletionOptions> options,
     ILogger<RevenueCatCustomerCleanup> logger) : IExternalAccountCleanup
 {
-    public async Task DeleteAsync(string entraOid, CancellationToken ct = default)
+    public async Task DeleteAsync(string authUserId, CancellationToken ct = default)
     {
         var key = options.Value.RevenueCatSecretKey;
         if (string.IsNullOrEmpty(key))
@@ -58,7 +51,7 @@ public sealed class RevenueCatCustomerCleanup(
             return;
         }
 
-        using var request = new HttpRequestMessage(HttpMethod.Delete, $"https://api.revenuecat.com/v1/subscribers/{Uri.EscapeDataString(entraOid)}");
+        using var request = new HttpRequestMessage(HttpMethod.Delete, $"https://api.revenuecat.com/v1/subscribers/{Uri.EscapeDataString(authUserId)}");
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", key);
         using var response = await httpClients.CreateClient().SendAsync(request, ct);
 

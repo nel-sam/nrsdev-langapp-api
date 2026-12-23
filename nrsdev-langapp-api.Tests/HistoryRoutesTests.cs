@@ -18,7 +18,7 @@ public sealed class HistoryRoutesTests
     public async Task Events_AreSaved_AndRetriesAreSkipped()
     {
         using var api = new ApiFactory();
-        var client = api.ClientFor("oid-1");
+        var client = api.ClientFor("user_1");
         var first = Event();
 
         var response = await client.PostAsJsonAsync("/api/history/events", Events("nalelu", first, Event("月", "h")));
@@ -33,7 +33,7 @@ public sealed class HistoryRoutesTests
     public async Task History_RoundTrips_PerApp()
     {
         using var api = new ApiFactory();
-        var client = api.ClientFor("oid-1");
+        var client = api.ClientFor("user_1");
         await client.PutAsJsonAsync("/api/history/baseline", new
         {
             app = "nalelu", book = "kanji",
@@ -54,7 +54,7 @@ public sealed class HistoryRoutesTests
     public async Task Baseline_IsRefused_WhenTheBookHasHistory()
     {
         using var api = new ApiFactory();
-        var client = api.ClientFor("oid-1");
+        var client = api.ClientFor("user_1");
         await client.PostAsJsonAsync("/api/history/events", Events("nalelu", Event()));
 
         var response = await client.PutAsJsonAsync("/api/history/baseline", new
@@ -71,11 +71,11 @@ public sealed class HistoryRoutesTests
     public async Task Delete_ClearsOneApp_OrAll()
     {
         using var api = new ApiFactory();
-        var client = api.ClientFor("oid-1");
+        var client = api.ClientFor("user_1");
         await client.PostAsJsonAsync("/api/history/events", Events("nalelu", Event()));
         await client.PostAsJsonAsync("/api/history/events", Events("navika", Event("verb:present:čitati", "p", "verbs")));
         // Another user's history stays.
-        await api.ClientFor("oid-2").PostAsJsonAsync("/api/history/events", Events("nalelu", Event()));
+        await api.ClientFor("user_2").PostAsJsonAsync("/api/history/events", Events("nalelu", Event()));
 
         Assert.Equal(HttpStatusCode.NoContent, (await client.DeleteAsync("/api/history?app=nalelu")).StatusCode);
         Assert.Equal(["navika", "nalelu"], api.History.Events.Select(e => e.App));
@@ -91,7 +91,7 @@ public sealed class HistoryRoutesTests
     {
         using var api = new ApiFactory();
 
-        var response = await api.ClientFor("oid-1").PostAsJsonAsync("/api/history/events", Events("nalelu", Event(result: result)));
+        var response = await api.ClientFor("user_1").PostAsJsonAsync("/api/history/events", Events("nalelu", Event(result: result)));
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
     }
@@ -102,7 +102,7 @@ public sealed class HistoryRoutesTests
         using var api = new ApiFactory();
         var future = new StudyEventDto(Guid.NewGuid(), "kanji", "日", "p", DateTimeOffset.UtcNow.AddDays(3));
 
-        var response = await api.ClientFor("oid-1").PostAsJsonAsync("/api/history/events", Events("nalelu", future));
+        var response = await api.ClientFor("user_1").PostAsJsonAsync("/api/history/events", Events("nalelu", future));
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
     }
@@ -113,7 +113,7 @@ public sealed class HistoryRoutesTests
         using var api = new ApiFactory();
         var events = Enumerable.Range(0, 501).Select(_ => Event()).ToArray();
 
-        var response = await api.ClientFor("oid-1").PostAsJsonAsync("/api/history/events", Events("nalelu", events));
+        var response = await api.ClientFor("user_1").PostAsJsonAsync("/api/history/events", Events("nalelu", events));
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
     }
@@ -133,7 +133,7 @@ public sealed class HistoryRoutesTests
     {
         using var api = new ApiFactory(new() { ["Features:AuthEnabled"] = "false" });
 
-        var response = await api.ClientFor("oid-1").PostAsJsonAsync("/api/history/events", Events("nalelu", Event()));
+        var response = await api.ClientFor("user_1").PostAsJsonAsync("/api/history/events", Events("nalelu", Event()));
 
         Assert.Equal(HttpStatusCode.ServiceUnavailable, response.StatusCode);
         Assert.Empty(api.History.Events);

@@ -80,10 +80,10 @@ public sealed class PostgresRepositoryTests : IAsyncLifetime
     {
         var users = new UserRepository(Factory);
 
-        var created = await users.GetOrCreateAsync("oid-1", "a@example.com", "A", "google.com");
-        var again = await users.GetOrCreateAsync("oid-1", null, "A2", null);
+        var created = await users.GetOrCreateAsync("user_1", "a@example.com", "A", "google.com");
+        var again = await users.GetOrCreateAsync("user_1", null, "A2", null);
         await users.SetProAsync(created.Id, true, DateTimeOffset.UtcNow.AddDays(30));
-        var pro = await users.GetByOidAsync("oid-1");
+        var pro = await users.GetByAuthUserIdAsync("user_1");
 
         Assert.Equal(created.Id, again.Id);
         Assert.Equal(("a@example.com", "A2"), (again.Email, again.DisplayName));
@@ -96,7 +96,7 @@ public sealed class PostgresRepositoryTests : IAsyncLifetime
     {
         var users = new UserRepository(Factory);
         var history = new StudyHistoryRepository(Factory);
-        var user = await users.GetOrCreateAsync("oid-1", null, null, null);
+        var user = await users.GetOrCreateAsync("user_1", null, null, null);
         var e = new StudyEventDto(Guid.NewGuid(), "kanji", "日", "h", DateTimeOffset.UtcNow.AddMinutes(-5));
 
         Assert.Equal(1, await history.AddEventsAsync(user.Id, "nalelu", [e]));

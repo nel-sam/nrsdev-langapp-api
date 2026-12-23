@@ -25,8 +25,8 @@ public static class RateLimitPolicies
 
             options.AddPolicy(Coach, context =>
             {
-                var oid = OidIfAuthEnabled(context);
-                if (oid is not null) return RateLimitPartition.GetNoLimiter("user:" + oid);
+                var userId = UserIdIfAuthEnabled(context);
+                if (userId is not null) return RateLimitPartition.GetNoLimiter("user:" + userId);
 
                 var perHour = context.RequestServices.GetRequiredService<IOptionsMonitor<LlmLimitOptions>>().CurrentValue.AnonymousPerIpPerHour;
                 return RateLimitPartition.GetTokenBucketLimiter(
@@ -42,7 +42,7 @@ public static class RateLimitPolicies
 
             options.AddPolicy(User, context =>
                 RateLimitPartition.GetFixedWindowLimiter(
-                    OidIfAuthEnabled(context) ?? "ip:" + (context.Connection.RemoteIpAddress?.ToString() ?? "unknown"),
+                    UserIdIfAuthEnabled(context) ?? "ip:" + (context.Connection.RemoteIpAddress?.ToString() ?? "unknown"),
                     _ => new FixedWindowRateLimiterOptions
                     {
                         PermitLimit = 120,
@@ -53,8 +53,8 @@ public static class RateLimitPolicies
         return services;
     }
 
-    private static string? OidIfAuthEnabled(HttpContext context) =>
+    private static string? UserIdIfAuthEnabled(HttpContext context) =>
         context.RequestServices.GetRequiredService<IOptionsMonitor<FeatureOptions>>().CurrentValue.AuthEnabled
-            ? context.User.GetOid()
+            ? context.User.GetUserId()
             : null;
 }

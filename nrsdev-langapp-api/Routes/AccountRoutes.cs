@@ -22,7 +22,7 @@ public static class AccountRoutes
             });
         });
 
-        // Deletes the account everywhere: RevenueCat, Entra, then the database.
+        // Deletes the account everywhere: RevenueCat, Clerk, then the database.
         // The database goes last so a failed call can be retried with the same token.
         group.MapDelete("/", async (CurrentUser currentUser, IEnumerable<IExternalAccountCleanup> cleanups,
             IUserRepository users, ILlmUsageRepository usage, ILogger<CurrentUser> logger, CancellationToken ct) =>
@@ -32,7 +32,7 @@ public static class AccountRoutes
             {
                 foreach (var cleanup in cleanups)
                 {
-                    await cleanup.DeleteAsync(user.EntraOid, ct);
+                    await cleanup.DeleteAsync(user.AuthUserId, ct);
                 }
             }
             catch (Exception ex) when (ex is not OperationCanceledException)

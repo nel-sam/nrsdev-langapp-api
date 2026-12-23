@@ -51,13 +51,11 @@ public sealed class AccountDeletionOptions
     public const string SectionName = "AccountDeletion";
 
     /// <summary>
-    /// App registration in the external tenant with the Microsoft Graph
-    /// application permission User.ReadWrite.All, used to delete the Entra
-    /// user. When unset, the Entra user is not deleted and an error is logged.
+    /// Clerk secret key (sk_...), used to delete the Clerk user through the
+    /// Backend API. When unset, the Clerk user is not deleted and an error is
+    /// logged.
     /// </summary>
-    public string? GraphTenantId { get; set; }
-    public string? GraphClientId { get; set; }
-    public string? GraphClientSecret { get; set; }
+    public string? ClerkSecretKey { get; set; }
 
     /// <summary>RevenueCat secret API key (sk_...), to delete the customer. Unset: skipped.</summary>
     public string? RevenueCatSecretKey { get; set; }

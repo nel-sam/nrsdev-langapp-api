@@ -3,7 +3,7 @@ The backend API for my suite of Language apps; [nalelu](https://github.com/nel-s
 1.	ASP .Net Core 10
 2.	PostgreSQL with pgvector, hosted on Neon (see Database below)
 3.	Dapper
-4.	Entra External ID (OAuth), with Google and Microsoft sign-in
+4.	Clerk (OAuth 2.0 / OIDC), with email, Google and Apple sign-in
 5.	Azure Foundry and Azure OpenAI: LLM is used for the Coach feature which analyzes quiz results and provides input (currently only on the nalelu app). RAG implementation (WIP) to look at the users history in the app and provide context when coaching the user on next steps in the language.
 
 ## Database
@@ -27,10 +27,12 @@ The repository tests in `nrsdev-langapp-api.Tests/PostgresRepositoryTests.cs` ru
 
 - `Features:AuthEnabled` is the kill switch for accounts. When `false`, the API ignores bearer tokens, `/api/config` returns `enableAuth: false`, the apps run as Free, and the account, history and billing routes return 503.
 - `Features:RequireProForHistory`: when `true`, only Pro users get coaching that uses their history.
-- Users are keyed by the Entra `oid` claim, which is the same in all three apps. Pro is account-wide.
+- Accounts are in **Clerk**, application `nrsdev-langapps`, shared by all three apps so one person is one user everywhere. Each app is an OAuth application in it (public client, PKCE) and signs in through the browser with flutter_appauth.
+- `Authentication:Authority` is the Clerk instance's Frontend API URL. Dev: `https://usable-toucan-5530.clerk.accounts.dev` (in `appsettings.Development.json`). Production: the production instance's URL, set as the App Service setting `Authentication__Authority`. The API accepts only OAuth access tokens (`typ: at+jwt`).
+- Users are keyed by the Clerk user id (the token's `sub`). Pro is account-wide. A new user's email and name are read once from Clerk's `/oauth/userinfo`, with the caller's own token.
 - `Llm:*` sets the coach's cost limits: daily analyses per Free, Pro and anonymous user, anonymous calls per IP per hour, and a global daily token budget.
 - `Billing:RevenueCatWebhookAuth` is the Authorization header RevenueCat sends to `POST /api/billing/revenuecat`.
-- `AccountDeletion:Graph*` is an app registration in the external tenant with the Graph application permission `User.ReadWrite.All`, used by `DELETE /api/me` to delete the Entra user. `AccountDeletion:RevenueCatSecretKey` deletes the RevenueCat customer.
+- `AccountDeletion:ClerkSecretKey` is the Clerk secret key (`sk_...`), used by `DELETE /api/me` to delete the Clerk user. `AccountDeletion:RevenueCatSecretKey` deletes the RevenueCat customer. Both are secrets: user secrets locally, App Service settings in production.
 
 ## History and why I built the language apps
 

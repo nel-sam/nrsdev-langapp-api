@@ -39,11 +39,12 @@ public static class CoreServiceCollectionExtensions
 
         services.AddHttpContextAccessor();
         services.AddScoped<CurrentUser>();
+        services.AddScoped<IUserProfiles, ClerkUserInfo>();
         services.AddScoped<LlmCostGuard>();
 
         services.AddHttpClient();
         services.AddSingleton<IExternalAccountCleanup, RevenueCatCustomerCleanup>();
-        services.AddSingleton<IExternalAccountCleanup, EntraUserCleanup>();
+        services.AddSingleton<IExternalAccountCleanup, ClerkUserCleanup>();
 
         services.Configure<FeatureOptions>(config.GetSection(FeatureOptions.SectionName));
         services.Configure<LlmLimitOptions>(config.GetSection(LlmLimitOptions.SectionName));
@@ -63,9 +64,11 @@ public static class CoreServiceCollectionExtensions
     }
 
     /// <summary>
-    /// Entra External ID bearer tokens. Authority, Audience, ValidAudiences
-    /// and ValidIssuer come from the "Authentication" section. Tokens are
-    /// only used when Features:AuthEnabled is true (see CurrentUser).
+    /// Clerk OAuth access tokens. Authentication:Authority is the Clerk
+    /// instance's Frontend API URL; the signing keys and the issuer come from
+    /// its discovery document. Optional Authentication:ValidAudiences checks
+    /// aud, which Clerk sets only when the app sends a resource parameter.
+    /// Tokens are only used when Features:AuthEnabled is true (see CurrentUser).
     /// </summary>
     public static IServiceCollection AddAuth(this IServiceCollection services, IConfiguration config)
     {
@@ -75,17 +78,18 @@ public static class CoreServiceCollectionExtensions
             {
                 options.Authority = section["Authority"]
                     ?? throw new InvalidOperationException("Authentication:Authority is missing");
-                options.Audience = section["Audience"]
-                    ?? throw new InvalidOperationException("Authentication:Audience is missing");
 
-                // Keep JWT claim names such as "oid" unchanged.
+                // Keep JWT claim names such as "sub" unchanged.
                 options.MapInboundClaims = false;
 
                 var audiences = section.GetSection("ValidAudiences").Get<string[]>();
                 options.TokenValidationParameters = new TokenValidationParameters
                 {
-                    ValidAudiences = audiences is { Length: > 0 } ? audiences : null,
-                    ValidIssuer = section["ValidIssuer"],
+                    // Only OAuth access tokens: Clerk's session tokens have the
+                    // same issuer and keys but another typ.
+                    ValidTypes = ["at+jwt"],
+                    ValidateAudience = audiences is { Length: > 0 },
+                    ValidAudiences = audiences,
                 };
             });
 

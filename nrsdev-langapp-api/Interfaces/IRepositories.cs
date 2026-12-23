@@ -4,13 +4,13 @@ namespace Interfaces;
 
 public interface IUserRepository
 {
-    Task<AppUser?> GetByOidAsync(string entraOid, CancellationToken ct = default);
+    Task<AppUser?> GetByAuthUserIdAsync(string authUserId, CancellationToken ct = default);
 
     /// <summary>
-    /// The user with <paramref name="entraOid"/>, created on first sight.
+    /// The user with <paramref name="authUserId"/>, created on first sight.
     /// Profile values that are given replace the saved ones.
     /// </summary>
-    Task<AppUser> GetOrCreateAsync(string entraOid, string? email, string? displayName, string? identityProvider, CancellationToken ct = default);
+    Task<AppUser> GetOrCreateAsync(string authUserId, string? email, string? displayName, string? identityProvider, CancellationToken ct = default);
 
     Task SetProAsync(Guid userId, bool isPro, DateTimeOffset? expiresAt, CancellationToken ct = default);
 

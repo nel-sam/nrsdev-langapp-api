@@ -16,7 +16,7 @@ namespace nrsdev_langapp_api.Tests.Support;
 
 /// <summary>
 /// The whole API with in-memory repositories and a fake LLM. A request is
-/// logged in as the oid in its <see cref="TestAuthHandler.OidHeader"/>
+/// logged in as the user id in its <see cref="TestAuthHandler.UserIdHeader"/>
 /// header. Settings in <c>settings</c> override appsettings.json.
 /// </summary>
 public sealed class ApiFactory(Dictionary<string, string?>? settings = null) : WebApplicationFactory<Program>
@@ -29,6 +29,7 @@ public sealed class ApiFactory(Dictionary<string, string?>? settings = null) : W
     public FakeEmbeddingService Embeddings { get; } = new();
     public RecordingSaveQueue SaveQueue { get; } = new();
     public FakeCleanup Cleanup { get; } = new();
+    public FakeUserProfiles Profiles { get; } = new();
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
@@ -41,7 +42,6 @@ public sealed class ApiFactory(Dictionary<string, string?>? settings = null) : W
                 ["ConnectionStrings:Postgres"] = "Host=unused",
                 ["Database:MigrateOnStartup"] = "false",
                 ["Authentication:Authority"] = "https://login.example.test",
-                ["Authentication:Audience"] = "api://test",
                 ["Features:AuthEnabled"] = "true",
                 ["Llm:AnonymousPerIpPerHour"] = "1000",
                 ["Billing:RevenueCatWebhookAuth"] = "Bearer webhook-secret",
@@ -61,6 +61,7 @@ public sealed class ApiFactory(Dictionary<string, string?>? settings = null) : W
             services.RemoveAll<IEmbeddingService>().AddSingleton<IEmbeddingService>(Embeddings);
             services.RemoveAll<ICoachSaveQueue>().AddSingleton<ICoachSaveQueue>(SaveQueue);
             services.RemoveAll<IExternalAccountCleanup>().AddSingleton<IExternalAccountCleanup>(Cleanup);
+            services.RemoveAll<IUserProfiles>().AddSingleton<IUserProfiles>(Profiles);
 
             services.AddAuthentication(TestAuthHandler.Scheme)
                 .AddScheme<AuthenticationSchemeOptions, TestAuthHandler>(TestAuthHandler.Scheme, null);
@@ -73,27 +74,27 @@ public sealed class ApiFactory(Dictionary<string, string?>? settings = null) : W
         });
     }
 
-    /// <summary>A client logged in as <paramref name="oid"/>, or anonymous when null.</summary>
-    public HttpClient ClientFor(string? oid)
+    /// <summary>A client logged in as <paramref name="userId"/>, or anonymous when null.</summary>
+    public HttpClient ClientFor(string? userId)
     {
         var client = CreateClient();
-        if (oid is not null) client.DefaultRequestHeaders.Add(TestAuthHandler.OidHeader, oid);
+        if (userId is not null) client.DefaultRequestHeaders.Add(TestAuthHandler.UserIdHeader, userId);
         return client;
     }
 }
 
-/// <summary>Logs a request in as the oid in its X-Test-Oid header.</summary>
+/// <summary>Logs a request in as the user id in its X-Test-User header.</summary>
 public sealed class TestAuthHandler(IOptionsMonitor<AuthenticationSchemeOptions> options, ILoggerFactory logger, UrlEncoder encoder)
     : AuthenticationHandler<AuthenticationSchemeOptions>(options, logger, encoder)
 {
     public const string Scheme = "Test";
-    public const string OidHeader = "X-Test-Oid";
+    public const string UserIdHeader = "X-Test-User";
 
     protected override Task<AuthenticateResult> HandleAuthenticateAsync()
     {
-        if (!Request.Headers.TryGetValue(OidHeader, out var oid)) return Task.FromResult(AuthenticateResult.NoResult());
+        if (!Request.Headers.TryGetValue(UserIdHeader, out var userId)) return Task.FromResult(AuthenticateResult.NoResult());
 
-        var identity = new ClaimsIdentity([new Claim("oid", oid.ToString()), new Claim("name", "Test User")], Scheme);
+        var identity = new ClaimsIdentity([new Claim("sub", userId.ToString())], Scheme);
         return Task.FromResult(AuthenticateResult.Success(new AuthenticationTicket(new ClaimsPrincipal(identity), Scheme)));
     }
 }
