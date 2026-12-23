@@ -1,4 +1,3 @@
-using Data;
 using Interfaces;
 using Microsoft.Extensions.AI;
 using Models;
@@ -13,10 +12,12 @@ public class LlmService(IChatClient chat) : ILlmService
         string level,
         string nativeLanguage,
         IEnumerable<QuestionResult> userResponses,
-        IEnumerable<SessionEmbeddingSimilarities> similarHistory,
+        IReadOnlyList<AnswerWithHistory> similarHistory,
+        string drillHistory,
         CancellationToken ct = default)
     {
         var prompt = string.Empty;
+        var history = HistorySection(similarHistory, drillHistory);
 
         if (targetLanguage == "EN")
             targetLanguage = "English";
@@ -39,14 +40,9 @@ public class LlmService(IChatClient chat) : ILlmService
             that the kanji part of the word is preceded by (, followed by :, and then the reading follows which is in turn followed by a ),
             example: (大:おお)きい. This format will be used to parse it later.
 
-            You are being provided RELATED PAST ATTEMPTS data to be used to help in your analysis. Do not directly comment on the past events
-            except when it makes sense to do so as added context for the recommendations.
-
             USER RESPONSES:
             {string.Join("\n---\n", userResponses)}
-
-            RELATED PAST ATTEMPTS
-            {string.Join("\n---\n", similarHistory.Select((sm) => sm.SessionEmbedding.Summary))}
+            {history}
             """;
         }
         if (targetLanguage == "KR")
@@ -65,14 +61,9 @@ public class LlmService(IChatClient chat) : ILlmService
             Do not use * for emphasis, and definitely avoid em dashes.
             Definitely include Korean text in the explanations and use Hangul when appropriate.
 
-            You are being provided RELATED PAST ATTEMPTS data to be used to help in your analysis. Do not directly comment on the past events
-            except when it makes sense to do so as added context for the recommendations.
-
             USER RESPONSES:
             {string.Join("\n---\n", userResponses)}
-
-            RELATED PAST ATTEMPTS
-            {string.Join("\n---\n", similarHistory.Select((sm) => sm.SessionEmbedding.Summary))}
+            {history}
             """;
         
         // TODO: add serbo-croatian support
@@ -84,6 +75,38 @@ public class LlmService(IChatClient chat) : ILlmService
             throw new InvalidOperationException("Empty analysis from LLM");
         }
 
-        return new AnalysisResult(response.Text);
+        return new AnalysisResult(response.Text, response.Usage?.TotalTokenCount ?? 0);
+    }
+
+    /// <summary>
+    /// The part of the prompt with the learner's history, empty when there
+    /// is none (anonymous, or Free when history is Pro only).
+    /// </summary>
+    public static string HistorySection(IReadOnlyList<AnswerWithHistory> similarHistory, string drillHistory)
+    {
+        var pastAnswers = similarHistory
+            .SelectMany(a => a.Similar)
+            .Select(s => s.Answer.Summary)
+            .Distinct()
+            .ToList();
+
+        if (pastAnswers.Count == 0 && string.IsNullOrWhiteSpace(drillHistory)) return "";
+
+        var section = """
+
+            You are also given the learner's history below. Use it to see whether they are
+            improving or slipping on the topics in this session, and to tie your recommendations
+            to what they have been drilling. Mention the history only where it adds useful context.
+            """;
+
+        if (pastAnswers.Count > 0)
+        {
+            section += "\n\nRELATED PAST COACH ANSWERS:\n" + string.Join("\n---\n", pastAnswers);
+        }
+        if (!string.IsNullOrWhiteSpace(drillHistory))
+        {
+            section += "\n\nDRILL HISTORY IN THIS APP:\n" + drillHistory;
+        }
+        return section;
     }
 }

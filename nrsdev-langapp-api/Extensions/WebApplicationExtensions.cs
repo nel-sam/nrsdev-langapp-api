@@ -1,23 +1,30 @@
-using Dapper;
-using Data;
+using System.Reflection;
+using DbUp;
 
 namespace Extensions;
 
 public static class WebApplicationExtensions
 {
-    public static async Task InitializeSchema(this WebApplication app)
+    /// <summary>
+    /// Brings the database schema up to date by running the scripts in
+    /// Data/Migrations that have not run yet. Skipped when
+    /// Database:MigrateOnStartup is false (tests).
+    /// </summary>
+    public static void MigrateDatabase(this WebApplication app)
     {
-        using var connection = app.Services.GetRequiredService<IDbConnectionFactory>().CreateConnection();
+        if (!app.Configuration.GetValue("Database:MigrateOnStartup", true)) return;
 
-        await connection.ExecuteAsync(
-            """
-            CREATE TABLE IF NOT EXISTS session_embeddings (
-            Id INTEGER PRIMARY KEY,
-            UserId NVARCHAR(200) NOT NULL,
-            Summary TEXT NOT NULL UNIQUE,
-            CreatedAt TEXT NOT NULL DEFAULT (datetime('now')),
-            Embedding TEXT NOT NULL
-            ); 
-            """);
+        var upgrade = DeployChanges.To
+            .PostgresqlDatabase(app.Configuration.GetConnectionString("Postgres"))
+            .WithScriptsEmbeddedInAssembly(Assembly.GetExecutingAssembly(), name => name.Contains(".Data.Migrations."))
+            .WithTransactionPerScript()
+            .LogToConsole()
+            .Build()
+            .PerformUpgrade();
+
+        if (!upgrade.Successful)
+        {
+            throw new InvalidOperationException("Database migration failed.", upgrade.Error);
+        }
     }
 }

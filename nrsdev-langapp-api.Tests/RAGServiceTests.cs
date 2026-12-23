@@ -1,312 +1,106 @@
-﻿using System.Text.Json;
-using Data;
-using Interfaces;
 using Models;
-using Moq;
+using nrsdev_langapp_api.Tests.Support;
 using Services;
-using Xunit;
 
 namespace nrsdev_langapp_api.Tests;
 
-/// <summary>
-/// Tests for <see cref="RagService"/>.
-///
-/// ASSUMPTIONS (adjust the helpers at the bottom if your types differ):
-///  - IEmbeddingService.EmbedAsync(string) returns Task&lt;float[]&gt;
-///  - ISessionEmbeddingRepository.SaveAsync(List&lt;SessionEmbedding&gt;) and
-///    GetAllForUserAsync(string) returning a collection of SessionEmbedding
-///  - QuestionResult(Question, CorrectAnswer, GivenAnswer)
-///  - SessionEmbedding(UserName, Summary, Embedding, CreatedAt)
-///  - SessionEmbeddingSimilarities(Current, Similar) where Similar is a collection
-///  - EmbeddingService.CosineSimilarity is the real static implementation
-/// </summary>
 public class RAGServiceTests
 {
-    private const string UserName = "alice";
+    private static readonly Guid Alice = Guid.NewGuid();
+    private static readonly Guid Bob = Guid.NewGuid();
 
-    private readonly Mock<IEmbeddingService> _embeddingService = new();
-    private readonly Mock<ISessionEmbeddingRepository> _repository = new();
+    private readonly FakeEmbeddingService _embeddings = new();
+    private readonly InMemoryCoachAnswerRepository _repository = new();
 
-    private RagService CreateSut() => new(_embeddingService.Object, _repository.Object);
+    private RagService CreateSut() => new(_embeddings, _repository, TimeProvider.System);
 
-    // ---------------------------------------------------------------------
-    // SaveAsync
-    // ---------------------------------------------------------------------
+    private static QuestionResult Result(string q, string correct = "A", string given = "G") => new(q, correct, given);
+
+    private void Store(Guid user, string question, float[] embedding, string app = "nalelu") =>
+        _repository.Answers.Add(new CoachAnswer(user, app, "JP", question, "A", "G", embedding, DateTimeOffset.UtcNow));
 
     [Fact]
-    public async Task SaveAsync_EmbedsEachResultAndSavesOneEmbeddingPerResult()
+    public async Task SaveAsync_SavesEachAnswerWithItsEmbedding_InOneEmbeddingCall()
     {
-        var results = new List<QuestionResult>
-        {
-            MakeResult("Q1", "A1", "G1"),
-            MakeResult("Q2", "A2", "G2")
-        };
-        var emb1 = new float[] { 1f, 0f };
-        var emb2 = new float[] { 0f, 1f };
+        _embeddings.Vectors["Q1 | correct: A | given: G"] = [1f, 0f];
+        _embeddings.Vectors["Q2 | correct: A | given: A"] = [0f, 1f];
 
-        _embeddingService.Setup(e => e.EmbedAsync("Q1 | correct: A1 | given: G1")).ReturnsAsync(emb1);
-        _embeddingService.Setup(e => e.EmbedAsync("Q2 | correct: A2 | given: G2")).ReturnsAsync(emb2);
+        await CreateSut().SaveAsync(Alice, "nalelu", "JP", [Result("Q1"), Result("Q2", given: "A")]);
 
-        List<SessionEmbedding>? saved = null;
-        _repository
-            .Setup(r => r.SaveAsync(It.IsAny<IEnumerable<SessionEmbedding>>()))
-            .Callback<IEnumerable<SessionEmbedding>>(list => saved = list.ToList())
-            .Returns(Task.CompletedTask);
-
-        await CreateSut().SaveAsync(UserName, results);
-
-        Assert.NotNull(saved);
-        Assert.Equal(2, saved!.Count);
-
-        Assert.Equal(UserName, UserOf(saved[0]));
-        Assert.Equal("Q1 | correct: A1 | given: G1", SummaryOf(saved[0]));
-        Assert.Equal(JsonSerializer.Serialize(emb1), saved[0].Embedding);
-
-        Assert.Equal(UserName, UserOf(saved[1]));
-        Assert.Equal("Q2 | correct: A2 | given: G2", SummaryOf(saved[1]));
-        Assert.Equal(JsonSerializer.Serialize(emb2), saved[1].Embedding);
-
-        _repository.Verify(r => r.SaveAsync(It.IsAny<List<SessionEmbedding>>()), Times.Once);
+        Assert.Equal(1, _embeddings.Calls);
+        Assert.Equal(2, _repository.Answers.Count);
+        Assert.Equal([1f, 0f], _repository.Answers[0].Embedding);
+        Assert.False(_repository.Answers[0].IsCorrect);
+        Assert.True(_repository.Answers[1].IsCorrect);
+        Assert.All(_repository.Answers, a => Assert.Equal((Alice, "nalelu", "JP"), (a.UserId, a.App, a.TargetLanguage)));
     }
 
     [Fact]
-    public async Task SaveAsync_WithNoResults_SavesEmptyListWithoutEmbedding()
+    public async Task SaveAsync_UsesGivenEmbeddings()
     {
-        List<SessionEmbedding>? saved = null;
-        _repository
-            .Setup(r => r.SaveAsync(It.IsAny<IEnumerable<SessionEmbedding>>()))
-            .Callback<IEnumerable<SessionEmbedding>>(list => saved = list.ToList())
-            .Returns(Task.CompletedTask);
+        await CreateSut().SaveAsync(Alice, "nalelu", "JP", [Result("Q")], [[0.5f, 0.5f]]);
 
-        await CreateSut().SaveAsync(UserName, new List<QuestionResult>());
-
-        Assert.NotNull(saved);
-        Assert.Empty(saved!);
-        _embeddingService.Verify(e => e.EmbedAsync(It.IsAny<string>()), Times.Never);
+        Assert.Equal(0, _embeddings.Calls);
+        Assert.Equal([0.5f, 0.5f], Assert.Single(_repository.Answers).Embedding);
     }
 
     [Fact]
-    public async Task SaveAsync_StampsEmbeddingsWithCurrentTime()
+    public async Task SaveAsync_SameAnswerTwice_IsSavedTwice()
     {
-        _embeddingService.Setup(e => e.EmbedAsync(It.IsAny<string>())).ReturnsAsync(new float[] { 1f });
+        // The old SQLite store refused a repeated summary for every user.
+        await CreateSut().SaveAsync(Alice, "nalelu", "JP", [Result("Q")]);
+        await CreateSut().SaveAsync(Bob, "nalelu", "JP", [Result("Q")]);
+        await CreateSut().SaveAsync(Alice, "nalelu", "JP", [Result("Q")]);
 
-        List<SessionEmbedding>? saved = null;
-        _repository
-            .Setup(r => r.SaveAsync(It.IsAny<IEnumerable<SessionEmbedding>>()))
-            .Callback<IEnumerable<SessionEmbedding>>(list => saved = list.ToList())
-            .Returns(Task.CompletedTask);
-
-        var before = DateTime.Now;
-        await CreateSut().SaveAsync(UserName, new List<QuestionResult> { MakeResult("Q", "A", "G") });
-        var after = DateTime.Now;
-
-        var created = CreatedAtOf(saved!.Single());
-        Assert.InRange(created, before, after);
-    }
-
-    // ---------------------------------------------------------------------
-    // GetAsync
-    // ---------------------------------------------------------------------
-
-    [Fact]
-    public async Task GetAsync_WithNoHistory_ReturnsOneEntryPerQuestionWithNoSimilar()
-    {
-        var results = new List<QuestionResult>
-        {
-            MakeResult("Q1", "A1", "G1"),
-            MakeResult("Q2", "A2", "G2")
-        };
-        var embedding = new float[] { 1f, 0f };
-
-        _embeddingService.Setup(e => e.EmbedAsync(It.IsAny<string>())).ReturnsAsync(embedding);
-        SetupHistory();
-
-        var output = (await CreateSut().GetAsync(UserName, results)).ToList();
-
-        Assert.Equal(2, output.Count);
-        Assert.All(output, o => Assert.Empty(SimilarOf(o)));
-        Assert.Equal("Q1 | correct: A1 | given: G1", SummaryOf(CurrentOf(output[0])));
-        Assert.Equal("Q2 | correct: A2 | given: G2", SummaryOf(CurrentOf(output[1])));
+        Assert.Equal(3, _repository.Answers.Count);
     }
 
     [Fact]
-    public async Task GetAsync_NewSessionEmbedding_ContainsUserSummaryAndSerializedEmbedding()
+    public async Task GetAsync_ReturnsTheMostSimilarFirst_NotTheFirstFound()
     {
-        var embedding = new float[] { 0.5f, 0.25f };
-        _embeddingService.Setup(e => e.EmbedAsync(It.IsAny<string>())).ReturnsAsync(embedding);
-        SetupHistory();
+        Store(Alice, "weak", [1f, 0.4f]);       // ~0.93
+        Store(Alice, "exact", [1f, 0f]);        // 1.0
+        Store(Alice, "close", [1f, 0.1f]);      // ~0.995
+        Store(Alice, "closer", [1f, 0.05f]);    // ~0.999
 
-        var output = (await CreateSut().GetAsync(UserName, new List<QuestionResult> { MakeResult("Q", "A", "G") })).Single();
-        var current = CurrentOf(output);
+        var found = Assert.Single(await CreateSut().GetAsync(Alice, "nalelu", [Result("Q")]));
 
-        Assert.Equal(UserName, UserOf(current));
-        Assert.Equal("Q | correct: A | given: G", SummaryOf(current));
-        Assert.Equal(JsonSerializer.Serialize(embedding), current.Embedding);
+        Assert.Equal(["exact", "closer", "close"], found.Similar.Select(s => s.Answer.Question));
     }
 
     [Fact]
-    public async Task GetAsync_IncludesOnlyEmbeddingsAboveSimilarityThreshold()
+    public async Task GetAsync_IgnoresUnrelated_OtherUsers_AndOtherApps()
     {
-        var current = new float[] { 1f, 0f };
-        _embeddingService.Setup(e => e.EmbedAsync(It.IsAny<string>())).ReturnsAsync(current);
+        Store(Alice, "unrelated", [0f, 1f]);
+        Store(Bob, "bob's", [1f, 0f]);
+        Store(Alice, "handrills", [1f, 0f], app: "handrills");
 
-        var similar = MakeStored("similar", new float[] { 1f, 0f });      // cosine = 1.0
-        var dissimilar = MakeStored("dissimilar", new float[] { 0f, 1f }); // cosine = 0.0
-        SetupHistory(similar, dissimilar);
+        var found = Assert.Single(await CreateSut().GetAsync(Alice, "nalelu", [Result("Q")]));
 
-        var output = (await CreateSut().GetAsync(UserName, new List<QuestionResult> { MakeResult("Q", "A", "G") })).Single();
-
-        var matches = SimilarOf(output).ToList();
-        Assert.Single(matches);
-        Assert.Equal("similar", SummaryOf(matches[0]));
+        Assert.Empty(found.Similar);
     }
 
     [Fact]
-    public async Task GetAsync_WhenSimilarityIsBelowThreshold_ExcludesEmbedding()
+    public async Task GetAsync_ReturnsOneEntryPerAnswer_InOrder()
     {
-        var current = new float[] { 1f, 0f };
-        _embeddingService.Setup(e => e.EmbedAsync(It.IsAny<string>())).ReturnsAsync(current);
+        var found = await CreateSut().GetAsync(Alice, "nalelu", [Result("Q1"), Result("Q2")]);
 
-        // cosine similarity between (1,0) and (1,1) is ~0.707, which is below 0.9
-        SetupHistory(MakeStored("below", new float[] { 1f, 1f }));
-
-        var output = (await CreateSut().GetAsync(UserName, new List<QuestionResult> { MakeResult("Q", "A", "G") })).Single();
-
-        Assert.Empty(SimilarOf(output));
+        Assert.Equal(["Q1", "Q2"], found.Select(f => f.Current.Question));
     }
 
     [Fact]
-    public async Task GetAsync_LimitsSimilarResultsToTopK()
+    public async Task NoAnswers_NoEmbeddingCall()
     {
-        var current = new float[] { 1f, 0f };
-        _embeddingService.Setup(e => e.EmbedAsync(It.IsAny<string>())).ReturnsAsync(current);
+        await CreateSut().SaveAsync(Alice, "nalelu", "JP", []);
+        Assert.Empty(await CreateSut().GetAsync(Alice, "nalelu", []));
 
-        var stored = Enumerable.Range(1, 5)
-            .Select(i => MakeStored($"match-{i}", new float[] { 1f, 0f }))
-            .ToArray();
-        SetupHistory(stored);
-
-        var output = (await CreateSut().GetAsync(UserName, new List<QuestionResult> { MakeResult("Q", "A", "G") })).Single();
-
-        var matches = SimilarOf(output).ToList();
-        Assert.Equal(3, matches.Count);
-        Assert.Equal(new[] { "match-1", "match-2", "match-3" }, matches.Select(SummaryOf));
+        Assert.Equal(0, _embeddings.Calls);
     }
 
     [Fact]
-    public async Task GetAsync_AppliesTopKLimitPerQuestion()
+    public async Task MismatchedEmbeddings_Throw()
     {
-        var current = new float[] { 1f, 0f };
-        _embeddingService.Setup(e => e.EmbedAsync(It.IsAny<string>())).ReturnsAsync(current);
-
-        SetupHistory(Enumerable.Range(1, 5)
-            .Select(i => MakeStored($"match-{i}", new float[] { 1f, 0f }))
-            .ToArray());
-
-        var results = new List<QuestionResult>
-        {
-            MakeResult("Q1", "A1", "G1"),
-            MakeResult("Q2", "A2", "G2")
-        };
-
-        var output = (await CreateSut().GetAsync(UserName, results)).ToList();
-
-        Assert.Equal(2, output.Count);
-        Assert.All(output, o => Assert.Equal(3, SimilarOf(o).Count()));
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            CreateSut().SaveAsync(Alice, "nalelu", "JP", [Result("Q1"), Result("Q2")], [[1f, 0f]]));
     }
-
-    [Fact]
-    public async Task GetAsync_EmbedsEachQuestionSummaryAndQueriesRepositoryOnce()
-    {
-        _embeddingService.Setup(e => e.EmbedAsync(It.IsAny<string>())).ReturnsAsync(new float[] { 1f, 0f });
-        SetupHistory();
-
-        var results = new List<QuestionResult>
-        {
-            MakeResult("Q1", "A1", "G1"),
-            MakeResult("Q2", "A2", "G2"),
-            MakeResult("Q3", "A3", "G3")
-        };
-
-        await CreateSut().GetAsync(UserName, results);
-
-        _embeddingService.Verify(e => e.EmbedAsync("Q1 | correct: A1 | given: G1"), Times.Once);
-        _embeddingService.Verify(e => e.EmbedAsync("Q2 | correct: A2 | given: G2"), Times.Once);
-        _embeddingService.Verify(e => e.EmbedAsync("Q3 | correct: A3 | given: G3"), Times.Once);
-        _repository.Verify(r => r.GetAllForUserAsync(UserName), Times.Once);
-    }
-
-    [Fact]
-    public async Task GetAsync_WithNoQuestionResults_ReturnsEmpty()
-    {
-        SetupHistory(MakeStored("existing", new float[] { 1f, 0f }));
-
-        var output = await CreateSut().GetAsync(UserName, new List<QuestionResult>());
-
-        Assert.Empty(output);
-        _embeddingService.Verify(e => e.EmbedAsync(It.IsAny<string>()), Times.Never);
-    }
-
-    [Fact]
-    public async Task GetAsync_WhenEmbeddingServiceReturnsNull_ThrowsInvalidOperationException()
-    {
-        _embeddingService.Setup(e => e.EmbedAsync(It.IsAny<string>())).ReturnsAsync((float[])null!);
-        SetupHistory();
-
-        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            CreateSut().GetAsync(UserName, new List<QuestionResult> { MakeResult("Q", "A", "G") }));
-
-        Assert.Equal("Summary embedding not found", ex.Message);
-    }
-
-    [Fact]
-    public async Task GetAsync_WhenStoredEmbeddingDeserializesToNull_ThrowsInvalidOperationException()
-    {
-        _embeddingService.Setup(e => e.EmbedAsync(It.IsAny<string>())).ReturnsAsync(new float[] { 1f, 0f });
-
-        // The JSON literal "null" deserializes to a null float[]
-        SetupHistory(MakeStoredRaw("bad", "null"));
-
-        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            CreateSut().GetAsync(UserName, new List<QuestionResult> { MakeResult("Q", "A", "G") }));
-
-        Assert.Equal("Error deserializing embeddings", ex.Message);
-    }
-
-    [Fact]
-    public async Task GetAsync_WhenStoredEmbeddingIsMalformedJson_ThrowsJsonException()
-    {
-        _embeddingService.Setup(e => e.EmbedAsync(It.IsAny<string>())).ReturnsAsync(new float[] { 1f, 0f });
-        SetupHistory(MakeStoredRaw("bad", "not-json"));
-
-        await Assert.ThrowsAsync<JsonException>(() =>
-            CreateSut().GetAsync(UserName, new List<QuestionResult> { MakeResult("Q", "A", "G") }));
-    }
-
-    // ---------------------------------------------------------------------
-    // Helpers - tweak these if your model shapes differ from the assumptions
-    // ---------------------------------------------------------------------
-
-    private void SetupHistory(params SessionEmbedding[] stored)
-    {
-        _repository
-            .Setup(r => r.GetAllForUserAsync(UserName))
-            .ReturnsAsync(stored.ToList());
-    }
-
-    private static QuestionResult MakeResult(string question, string correct, string given)
-        => new(question, correct, given);
-
-    private static SessionEmbedding MakeStored(string summary, float[] embedding)
-        => MakeStoredRaw(summary, JsonSerializer.Serialize(embedding));
-
-    private static SessionEmbedding MakeStoredRaw(string summary, string embeddingJson)
-        => new(UserName, summary, embeddingJson, DateTime.Now);
-
-    private static string UserOf(SessionEmbedding se) => se.UserId;
-    private static string SummaryOf(SessionEmbedding se) => se.Summary;
-    private static DateTime CreatedAtOf(SessionEmbedding se) => se.CreatedAt;
-
-    private static SessionEmbedding CurrentOf(SessionEmbeddingSimilarities s) => s.SessionEmbedding;
-    private static IEnumerable<SessionEmbedding> SimilarOf(SessionEmbeddingSimilarities s) => s.SimilarSessionEmbeddings;
 }

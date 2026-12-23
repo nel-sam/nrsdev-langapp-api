@@ -58,7 +58,7 @@ public sealed class LlmQualityEvals(EvalFixture fx) : IClassFixture<EvalFixture>
     }
 
     private async Task<string> Analyze(EvalCase c) =>
-        (await fx.Llm.AnalyzeAsync(c.Target, "A1", c.Native, c.Results, [])).Feedback;
+        (await fx.Llm.AnalyzeAsync(c.Target, "A1", c.Native, c.Results, [], "")).Feedback;
 
     private static string Render(EvalCase c) => string.Join("\n", c.Results);
 }

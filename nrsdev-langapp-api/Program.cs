@@ -1,10 +1,8 @@
-using Microsoft.AspNetCore.Authentication.JwtBearer;
-using System.Threading.RateLimiting;
+using Extensions;
 using Interfaces;
 using Routes;
 using Scalar.AspNetCore;
 using Services;
-using Extensions;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -16,27 +14,9 @@ builder.Services.AddOpenApi();
 builder.Services.AddCoreServices(builder.Configuration);
 builder.Services.AddAuth(builder.Configuration);
 builder.Services.AddStudyMixes(builder.Configuration);
-builder.Services.AddAzureOpenAi(builder.Configuration); 
+builder.Services.AddAzureOpenAi(builder.Configuration);
 builder.Services.AddSingleton<ILlmService, LlmService>();
-
-builder.Services.AddRateLimiter(options =>
-{
-    options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
-
-    options.AddPolicy("limit", context => 
-        RateLimitPartition.GetTokenBucketLimiter(
-             // TODO: Once we support user accounts, use user ID instead of IP address
-            context.Connection.RemoteIpAddress?.ToString() ?? "unkown",
-            _ => new TokenBucketRateLimiterOptions
-            {
-                TokenLimit = 5,
-                TokensPerPeriod = 5,
-                ReplenishmentPeriod = TimeSpan.FromMinutes(10),
-                QueueLimit = 0,
-            }
-        )
-    );
-});
+builder.Services.AddRateLimits();
 
 builder.Services.AddCors(options =>
 {
@@ -57,7 +37,7 @@ if (app.Environment.IsDevelopment())
 app.UseAuthentication();
 app.UseAuthorization();
 
-await app.InitializeSchema();
+app.MigrateDatabase();
 app.UseRateLimiter();
 
 // Configure the HTTP request pipeline.
@@ -73,7 +53,13 @@ app.UseHttpsRedirection();
 
 // Map API routes
 var api = app.MapGroup("/api");
-api.MapResultRoutes();
+api.MapCoachRoutes();
+api.MapHistoryRoutes();
+api.MapAccountRoutes();
+api.MapBillingRoutes();
 api.MapConfigRoutes();
 
 app.Run();
+
+// For WebApplicationFactory in the tests.
+public partial class Program;

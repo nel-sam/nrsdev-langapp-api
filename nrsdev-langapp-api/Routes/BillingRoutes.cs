@@ -1,0 +1,65 @@
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json.Serialization;
+using Interfaces;
+using Microsoft.Extensions.Options;
+using Models;
+
+namespace Routes;
+
+public sealed record RevenueCatWebhook(RevenueCatEvent? Event);
+
+public sealed record RevenueCatEvent(
+    string? Type,
+    [property: JsonPropertyName("app_user_id")] string? AppUserId,
+    [property: JsonPropertyName("entitlement_ids")] List<string>? EntitlementIds,
+    [property: JsonPropertyName("expiration_at_ms")] long? ExpirationAtMs);
+
+/// <summary>
+/// RevenueCat tells the API when Pro starts, renews or ends. The API trusts
+/// only this, never the app, for Pro. app_user_id is the Entra oid.
+/// </summary>
+public static class BillingRoutes
+{
+    private static readonly HashSet<string> Grants =
+        ["INITIAL_PURCHASE", "RENEWAL", "PRODUCT_CHANGE", "UNCANCELLATION", "NON_RENEWING_PURCHASE", "SUBSCRIPTION_EXTENDED"];
+
+    public static void MapBillingRoutes(this IEndpointRouteBuilder app)
+    {
+        app.MapPost("/billing/revenuecat", async (HttpContext context, RevenueCatWebhook webhook,
+            IOptionsSnapshot<FeatureOptions> features, IOptionsSnapshot<BillingOptions> billing,
+            IUserRepository users, CancellationToken ct) =>
+        {
+            // RevenueCat retries failed webhooks, so nothing is lost while auth is off.
+            if (!features.Value.AuthEnabled) return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
+
+            var expected = billing.Value.RevenueCatWebhookAuth;
+            if (string.IsNullOrEmpty(expected) || !SameSecret(context.Request.Headers.Authorization.ToString(), expected))
+            {
+                return Results.Unauthorized();
+            }
+
+            var e = webhook.Event;
+            if (e?.Type is null || string.IsNullOrEmpty(e.AppUserId)) return Results.Ok();
+            if (e.EntitlementIds is { } ids && !ids.Contains(billing.Value.ProEntitlement)) return Results.Ok();
+
+            DateTimeOffset? expires = e.ExpirationAtMs is { } ms ? DateTimeOffset.FromUnixTimeMilliseconds(ms) : null;
+            if (Grants.Contains(e.Type))
+            {
+                var user = await users.GetOrCreateAsync(e.AppUserId, null, null, null, ct);
+                await users.SetProAsync(user.Id, true, expires, ct);
+            }
+            else if (e.Type == "EXPIRATION")
+            {
+                var user = await users.GetByOidAsync(e.AppUserId, ct);
+                if (user is not null) await users.SetProAsync(user.Id, false, expires, ct);
+            }
+            // CANCELLATION and BILLING_ISSUE keep Pro until it expires; TEST and others need nothing.
+            return Results.Ok();
+        })
+        .AllowAnonymous();
+    }
+
+    private static bool SameSecret(string given, string expected) =>
+        CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes(given), Encoding.UTF8.GetBytes(expected));
+}

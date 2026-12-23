@@ -1,10 +1,36 @@
 # Introduction
 The backend API for my suite of Language apps; [nalelu](https://github.com/nel-sam/nalelu) (Japanese), [HanDrills](https://github.com/nel-sam/handrills) (Korean), and [Navika](https://github.com/nel-sam/navika) (Serbian/Croatian). This API is in its infancy and thus I have purposely chosen lightweight tech and design options. As the project grows and the need presents itself, I will upgrade to bigger options. The API is currently powered by the following technologies:
 1.	ASP .Net Core 10
-2.	SqlLite
+2.	PostgreSQL with pgvector, hosted on Neon (see Database below)
 3.	Dapper
-4.	Entre ID and OAUth with Google (coming soon)
+4.	Entra External ID (OAuth), with Google and Microsoft sign-in
 5.	Azure Foundry and Azure OpenAI: LLM is used for the Coach feature which analyzes quiz results and provides input (currently only on the nalelu app). RAG implementation (WIP) to look at the users history in the app and provide context when coaching the user on next steps in the language.
+
+## Database
+
+Production runs on **Neon** (https://neon.tech), free tier: serverless Postgres with the pgvector extension. It scales to zero when idle, so the first request after a quiet period waits about a second while it wakes up.
+
+- Neon account: signed in with the account email; project `nrsdev_langapps_pgdb` (id `tiny-star-52928816`), Postgres 18, region `aws-eu-central-1` (Frankfurt). Branches: `production` (App Service) and `dev` (local user secrets and the DB tests).
+- The App Service reads the connection string from the application setting `ConnectionStrings__Postgres`. Use Neon's **pooled** connection string (host contains `-pooler`) with `SSL Mode=Require`.
+- The schema is created and upgraded at startup by DbUp from the scripts in `Data/Migrations` (embedded in the assembly). DbUp records what ran in the `schemaversions` table. Never edit a script that has run in production: add a new, higher-numbered one.
+- Moving off Neon later (paid plan, or Azure Database for PostgreSQL Flexible Server) is a `pg_dump` / `pg_restore` and a new connection string. No code changes.
+
+Local development uses Postgres with pgvector, matching `appsettings.Development.json`:
+
+```sh
+docker run -d --name langapps-db -p 5432:5432 -e POSTGRES_PASSWORD=postgres -e POSTGRES_DB=langapps pgvector/pgvector:pg17
+```
+
+The repository tests in `nrsdev-langapp-api.Tests/PostgresRepositoryTests.cs` run only when `LANGAPP_TEST_POSTGRES` holds a connection string to such a database. Each test creates and drops its own schema.
+
+## Accounts, history and limits
+
+- `Features:AuthEnabled` is the kill switch for accounts. When `false`, the API ignores bearer tokens, `/api/config` returns `enableAuth: false`, the apps run as Free, and the account, history and billing routes return 503.
+- `Features:RequireProForHistory`: when `true`, only Pro users get coaching that uses their history.
+- Users are keyed by the Entra `oid` claim, which is the same in all three apps. Pro is account-wide.
+- `Llm:*` sets the coach's cost limits: daily analyses per Free, Pro and anonymous user, anonymous calls per IP per hour, and a global daily token budget.
+- `Billing:RevenueCatWebhookAuth` is the Authorization header RevenueCat sends to `POST /api/billing/revenuecat`.
+- `AccountDeletion:Graph*` is an app registration in the external tenant with the Graph application permission `User.ReadWrite.All`, used by `DELETE /api/me` to delete the Entra user. `AccountDeletion:RevenueCatSecretKey` deletes the RevenueCat customer.
 
 ## History and why I built the language apps
 

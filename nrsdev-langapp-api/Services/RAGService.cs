@@ -1,84 +1,59 @@
-using System.Text.Json;
-using Data;
 using Interfaces;
 using Models;
 
 namespace Services;
 
-public class RagService(IEmbeddingService embeddingService, ISessionEmbeddingRepository sessionEmbeddingRepository) : IRagService
+public class RagService(IEmbeddingService embeddingService, ICoachAnswerRepository coachAnswers, TimeProvider time) : IRagService
 {
-    const int TOP_K_RETRIEVAL_COUNT = 3;
+    public const int TopK = 3;
 
-    public async Task SaveAsync(string userId, List<QuestionResult> questionResults)
+    /// <summary>Past answers less similar than this (cosine) are not related.</summary>
+    public const double MinSimilarity = 0.9;
+
+    public static string GetSummary(QuestionResult result) =>
+        $"{result.Question} | correct: {result.CorrectAnswer} | given: {result.GivenAnswer}";
+
+    public Task<IReadOnlyList<float[]>> EmbedAsync(IReadOnlyList<QuestionResult> results, CancellationToken ct = default) =>
+        embeddingService.EmbedManyAsync(results.Select(GetSummary).ToList(), ct);
+
+    public async Task SaveAsync(Guid userId, string app, string targetLanguage, IReadOnlyList<QuestionResult> results,
+        IReadOnlyList<float[]>? embeddings = null, CancellationToken ct = default)
     {
-        var sessionEmbeddings = new List<SessionEmbedding>();
+        if (results.Count == 0) return;
 
-        foreach (var result in questionResults)
-        {
-            var summary = GetSummary(result);
-            var embeddings = await embeddingService.EmbedAsync(summary);
-            var embeddingJson = JsonSerializer.Serialize(embeddings);
+        embeddings ??= await EmbedAsync(results, ct);
+        CheckCount(results, embeddings);
 
-            sessionEmbeddings.Add(new SessionEmbedding(
-                userId,
-                summary,
-                embeddingJson,
-                DateTime.Now
-            ));
-        }
+        var now = time.GetUtcNow();
+        var answers = results
+            .Select((r, i) => new CoachAnswer(userId, app, targetLanguage, r.Question, r.CorrectAnswer, r.GivenAnswer, embeddings[i], now))
+            .ToList();
 
-        await sessionEmbeddingRepository.SaveAsync(sessionEmbeddings);
+        await coachAnswers.AddAsync(answers, ct);
     }
 
-    private static string GetSummary(QuestionResult result)
+    public async Task<IReadOnlyList<AnswerWithHistory>> GetAsync(Guid userId, string app, IReadOnlyList<QuestionResult> results,
+        IReadOnlyList<float[]>? embeddings = null, CancellationToken ct = default)
     {
-        return $"{result.Question} | correct: {result.CorrectAnswer} | given: {result.GivenAnswer}";
+        if (results.Count == 0) return [];
+
+        embeddings ??= await EmbedAsync(results, ct);
+        CheckCount(results, embeddings);
+
+        var found = new List<AnswerWithHistory>(results.Count);
+        for (var i = 0; i < results.Count; i++)
+        {
+            var similar = await coachAnswers.FindSimilarAsync(userId, app, embeddings[i], TopK, MinSimilarity, ct);
+            found.Add(new AnswerWithHistory(results[i], similar));
+        }
+        return found;
     }
 
-    public async Task<IEnumerable<SessionEmbeddingSimilarities>> GetAsync(string userName, List<QuestionResult> questionResults)
+    private static void CheckCount(IReadOnlyList<QuestionResult> results, IReadOnlyList<float[]> embeddings)
     {
-        // TODO: for now we are just pulling from the Coach history (summaries) but eventually we
-        // want to get exercise result history too
-        var qrSummaries = questionResults.Select(r => GetSummary(r)).ToList();
-        var sessionEmbeddings = await sessionEmbeddingRepository.GetAllForUserAsync(userName);
-        var nearbySessionEmbeddings = new List<SessionEmbeddingSimilarities>();
-
-        foreach (var currentSummary in qrSummaries)
+        if (embeddings.Count != results.Count)
         {
-            var currentEmbedding = await embeddingService.EmbedAsync(currentSummary);
-
-            if (currentEmbedding == null)
-            {
-                throw new InvalidOperationException("Summary embedding not found");
-            }
-
-            var similarToCurrent = new List<SessionEmbedding>();
-
-            foreach (var se in sessionEmbeddings)
-            {
-                if (similarToCurrent.Count >= TOP_K_RETRIEVAL_COUNT)
-                {
-                    break;
-                }
-
-                // TODO: move this into a Select() on the GetAllForUserAsync call for improved performance
-                var seEmbeddingArr = JsonSerializer.Deserialize<float[]>(se.Embedding);
-
-                if (seEmbeddingArr == null)
-                {
-                    throw new InvalidOperationException("Error deserializing embeddings");
-                }
-
-                if (EmbeddingService.CosineSimilarity(currentEmbedding, seEmbeddingArr) > 0.9)
-                {
-                    similarToCurrent.Add(se);
-                }
-            }
-
-            var newSE = new SessionEmbedding(userName, currentSummary, JsonSerializer.Serialize(currentEmbedding), DateTime.Now);
-            nearbySessionEmbeddings.Add(new SessionEmbeddingSimilarities(newSE, similarToCurrent));
+            throw new InvalidOperationException($"Got {embeddings.Count} embeddings for {results.Count} answers.");
         }
-
-        return nearbySessionEmbeddings;
     }
 }

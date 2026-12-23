@@ -47,12 +47,13 @@ public sealed class RagRetrievalEvals(EvalFixture fx) : IClassFixture<EvalFixtur
 
         foreach (var c in RetrievalCases)
         {
-            var repo = new InMemorySessionEmbeddingRepository();
-            var rag = new RagService(fx.Embeddings, repo);
-            await rag.SaveAsync("eval-user", c.Past);
+            var repo = new InMemoryCoachAnswerRepository();
+            var rag = new RagService(fx.Embeddings, repo, TimeProvider.System);
+            var user = Guid.NewGuid();
+            await rag.SaveAsync(user, "nalelu", "JP", c.Past);
 
-            var results = await rag.GetAsync("eval-user", [c.Current]);
-            var retrieved = results.Single().SimilarSessionEmbeddings.Select(s => s.Summary).ToHashSet();
+            var results = await rag.GetAsync(user, "nalelu", [c.Current]);
+            var retrieved = results.Single().Similar.Select(s => s.Answer.Summary).ToHashSet();
 
             expected += c.ShouldMatch.Length;
             hits += c.ShouldMatch.Count(retrieved.Contains);

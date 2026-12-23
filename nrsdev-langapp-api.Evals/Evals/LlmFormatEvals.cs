@@ -34,7 +34,7 @@ public sealed class LlmFormatEvals(EvalFixture fx) : IClassFixture<EvalFixture>
     private async Task<string> Analyze(EvalCase c)
     {
         var result = await fx.Llm.AnalyzeAsync(
-            c.Target, "N5", c.Native, c.Results, []);
+            c.Target, "N5", c.Native, c.Results, [], "");
 
         return result.Feedback;
     }

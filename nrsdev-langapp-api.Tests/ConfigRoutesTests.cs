@@ -1,56 +1,30 @@
 using System.Net.Http.Json;
 using System.Text.Json;
 using Extensions;
-using Microsoft.AspNetCore.Builder;
-using Microsoft.AspNetCore.Hosting;
-using Microsoft.AspNetCore.Hosting.Server;
-using Microsoft.AspNetCore.Hosting.Server.Features;
 using Microsoft.Extensions.Configuration;
-using Microsoft.AspNetCore.Http.Features;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Logging;
-using Routes;
+using nrsdev_langapp_api.Tests.Support;
 
 namespace nrsdev_langapp_api.Tests;
 
 /// <summary>
-/// GET /api/config, served by a local host with the API's real
-/// appsettings.json, so the route, query binding, configuration binding and
-/// JSON shape are all tested together.
+/// GET /api/config, served by the whole API with its real appsettings.json,
+/// so the route, query binding, configuration binding and JSON shape are all
+/// tested together. Accounts are off, as in production today.
 /// </summary>
-public sealed class ConfigRoutesTests : IAsyncLifetime
+public sealed class ConfigRoutesTests : IDisposable
 {
     private static readonly string AppSettingsPath = Path.GetFullPath(Path.Combine(
         AppContext.BaseDirectory, "..", "..", "..", "..", "nrsdev-langapp-api", "appsettings.json"));
 
-    private WebApplication? _app;
-    private HttpClient? _client;
+    private readonly ApiFactory _api = new(new() { ["Features:AuthEnabled"] = "false" });
+    private readonly HttpClient _client;
 
-    private HttpClient Client => _client ?? throw new InvalidOperationException("Not started.");
+    public ConfigRoutesTests() => _client = _api.ClientFor(null);
 
-    public async Task InitializeAsync()
-    {
-        var builder = WebApplication.CreateBuilder();
-        builder.Configuration.Sources.Clear();
-        builder.Configuration.AddJsonFile(AppSettingsPath, optional: false);
-        builder.WebHost.UseUrls("http://127.0.0.1:0");
-        builder.Logging.ClearProviders();
-        builder.Services.AddStudyMixes(builder.Configuration);
+    private HttpClient Client => _client;
 
-        _app = builder.Build();
-        _app.MapGroup("/api").MapConfigRoutes();
-        await _app.StartAsync();
-
-        var address = _app.Services.GetRequiredService<IServer>()
-            .Features.GetRequiredFeature<IServerAddressesFeature>().Addresses.First();
-        _client = new HttpClient { BaseAddress = new Uri(address) };
-    }
-
-    public async Task DisposeAsync()
-    {
-        _client?.Dispose();
-        if (_app is not null) await _app.DisposeAsync();
-    }
+    public void Dispose() => _api.Dispose();
 
     private async Task<JsonElement> GetJson(string path)
     {

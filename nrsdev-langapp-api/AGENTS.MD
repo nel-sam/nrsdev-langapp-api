@@ -6,7 +6,7 @@ questions, accepts a learner's answers, and uses an LLM to produce study feedbac
 ## Stack
 
 - .NET 10, minimal APIs only — no MVC controllers
-- Dapper + `Microsoft.Data.Sqlite` for data access — **no Entity Framework**
+- Dapper + Npgsql (PostgreSQL with pgvector, Neon in production) for data access — **no Entity Framework**
 - `Microsoft.Extensions.AI` (`IChatClient`) over Azure OpenAI for analysis
 - `System.Text.Json` for serialization
 - OpenAPI via `AddOpenApi()` / `MapOpenApi()` (Development only)
@@ -18,7 +18,7 @@ questions, accepts a learner's answers, and uses an LLM to produce study feedbac
 | `Routes/` | Endpoint groups, one static class per resource | `Routes` |
 | `Services/` | Business logic + DI registration extension methods | `Services` |
 | `Interfaces/` | Service contracts | `Interfaces` |
-| `Data/` | `IDbConnectionFactory` and SQLite implementation | `Data` |
+| `Data/` | `IDbConnectionFactory`, the Npgsql implementation, and `Migrations/*.sql` (DbUp) | `Data` |
 | `Data/Models/` | Shared domain/data records | `Models` |
 | `TempData/` | Static JSON seed data (e.g. `questions-jp.json`) | — |
 
@@ -72,7 +72,12 @@ the existing namespace of the folder you're adding to.
 
 | Key | Purpose |
 |---|---|
-| `ConnectionStrings:SQLiteDefault` | SQLite path, e.g. `Data Source=LangApps.db` |
+| `ConnectionStrings:Postgres` | **Secret** in production (Neon pooled connection string); local Docker default in `appsettings.Development.json` |
+| `Features:AuthEnabled` | Kill switch for accounts; off = everyone is anonymous Free |
+| `Features:RequireProForHistory` | Coaching with history only for Pro |
+| `Llm:*` | Coach cost limits (daily quotas, per-IP limit, global token budget) |
+| `Billing:RevenueCatWebhookAuth` | **Secret**: Authorization header of the RevenueCat webhook |
+| `AccountDeletion:*` | **Secret**: Graph app registration and RevenueCat key for `DELETE /api/me` |
 | `AzureOpenAi:Endpoint` | Azure OpenAI resource URL |
 | `AzureOpenAi:ApiKey` | **Secret** |
 | `AzureOpenAi:Deployment` | Model deployment name |
@@ -87,13 +92,14 @@ dotnet build
 dotnet run                 # https://localhost:<port>/openapi/v1.json in Development
 ```
 
-Exercise endpoints with `nrsdev-langapp-api.http`. There is no test project yet;
-if you add one, use xUnit in a sibling `*.Tests` project.
+Exercise endpoints with `nrsdev-langapp-api.http`. Tests are xUnit in the
+sibling `nrsdev-langapp-api.Tests` project: route tests run the whole API with
+in-memory repositories (`Support/ApiFactory.cs`); `PostgresRepositoryTests`
+runs only when `LANGAPP_TEST_POSTGRES` is set. LLM evals are in
+`nrsdev-langapp-api.Evals` and call Azure OpenAI.
 
 ## Known Gaps (don't "fix" silently — ask first)
 
-- `Routes/ResultRoutes.cs` defines `QuestionResult`, which overlaps with
-  `Models.UserResponse`. These should be consolidated.
 - `/questions/{language}` ignores the `language` parameter and always reads
   `questions-jp.json`.
 - `AnalysisService.AnalyzeAsync` does not yet return a value.

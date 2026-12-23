@@ -1,17 +1,24 @@
 using System.Text.Json.Serialization;
 using Microsoft.Extensions.Options;
 using Models;
+using Services;
 
 namespace Routes;
 
 /// <summary>
 /// The app's config. <paramref name="studyMix"/> is only sent to an app that
 /// identifies itself, so apps released before it get the response they know.
+/// <paramref name="isPro"/> and <paramref name="enablePremiumLevels"/> are
+/// only sent to a logged-in user; without them the app is Free.
 /// </summary>
 public sealed record Config(
     bool enableAuth,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    StudyMixSettings? studyMix = null);
+    StudyMixSettings? studyMix = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    bool? isPro = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    bool? enablePremiumLevels = null);
 
 public static class ConfigRoutes
 {
@@ -39,16 +46,25 @@ public static class ConfigRoutes
         // - Rustiness.ImperfectInARow is not a whole number from 1 to 5
         // - Rustiness.DropTo is not a whole number below 3
         // - any number is negative, or any key is missing
-        app.MapGet("/config", (string? app, IOptions<StudyMixOptions> studyMixes) =>
-            GetConfig(app, studyMixes.Value));
+        //
+        // enableAuth is Features:AuthEnabled, the kill switch for accounts.
+        app.MapGet("/config", async (string? app, IOptions<StudyMixOptions> studyMixes, CurrentUser currentUser,
+            TimeProvider time, CancellationToken ct) =>
+        {
+            var user = await currentUser.GetAsync(ct);
+            return GetConfig(app, studyMixes.Value, currentUser.AuthEnabled, user?.IsProAt(time.GetUtcNow()));
+        });
     }
 
     /// <summary>
     /// The config for <paramref name="app"/>. A missing or unknown app gets
-    /// the config without a study mix.
+    /// the config without a study mix. <paramref name="isPro"/> is null
+    /// when nobody is logged in.
     /// </summary>
-    public static Config GetConfig(string? app, StudyMixOptions studyMixes) =>
+    public static Config GetConfig(string? app, StudyMixOptions studyMixes, bool authEnabled = false, bool? isPro = null) =>
         new(
-            enableAuth: false,
-            studyMix: app is not null && studyMixes.TryGetValue(app, out var mix) ? mix : null);
+            enableAuth: authEnabled,
+            studyMix: app is not null && studyMixes.TryGetValue(app, out var mix) ? mix : null,
+            isPro: isPro,
+            enablePremiumLevels: isPro);
 }

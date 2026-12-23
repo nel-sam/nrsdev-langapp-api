@@ -1,25 +1,44 @@
 using System.Data;
-using Microsoft.Data.Sqlite;
+using Dapper;
+using Npgsql;
+using Pgvector;
 
 namespace Data;
 
-/* 
-    Why a factory rather than a single shared connection? 
-    SqliteConnection isn't thread-safe and ASP.NET handles requests 
-    concurrently. Creating a short-lived connection per operation is 
-    the idiomatic Dapper pattern, using it so it's disposed when done.
+/*
+    Every repository opens a short-lived connection per operation, the
+    idiomatic Dapper pattern. NpgsqlDataSource pools the physical
+    connections, so opening one is cheap.
 */
 public interface IDbConnectionFactory
 {
-    IDbConnection CreateConnection();
+    Task<NpgsqlConnection> OpenAsync(CancellationToken ct = default);
 }
 
-public class SqlLiteConnectionFactory(string connectionString) : IDbConnectionFactory
+public sealed class NpgsqlConnectionFactory(NpgsqlDataSource dataSource) : IDbConnectionFactory
 {
-    public IDbConnection CreateConnection()
+    public async Task<NpgsqlConnection> OpenAsync(CancellationToken ct = default) =>
+        await dataSource.OpenConnectionAsync(ct);
+
+    public static NpgsqlDataSource CreateDataSource(string connectionString)
     {
-        var connection = new SqliteConnection(connectionString);
-        connection.Open();
-        return connection;
+        var builder = new NpgsqlDataSourceBuilder(connectionString);
+        builder.UseVector();
+        return builder.Build();
+    }
+}
+
+/// <summary>Lets Dapper send and read pgvector's vector type.</summary>
+public sealed class VectorTypeHandler : SqlMapper.TypeHandler<Vector?>
+{
+    public override Vector? Parse(object value) => value as Vector;
+
+    public override void SetValue(IDbDataParameter parameter, Vector? value)
+    {
+        parameter.Value = value is null ? DBNull.Value : value;
+        if (parameter is NpgsqlParameter npgsqlParameter)
+        {
+            npgsqlParameter.DataTypeName = "vector";
+        }
     }
 }

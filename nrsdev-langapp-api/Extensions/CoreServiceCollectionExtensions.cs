@@ -1,8 +1,10 @@
+using Dapper;
 using Data;
 using Interfaces;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.IdentityModel.Tokens;
 using Models;
+using Repositories;
 using Services;
 
 namespace Extensions;
@@ -11,18 +13,42 @@ public static class CoreServiceCollectionExtensions
 {
     public static IServiceCollection AddCoreServices(this IServiceCollection services, IConfiguration config)
     {
-        // Sqlite setup
-        var connectionString = config.GetConnectionString("SQLiteDefault");
-
+        // Postgres (Neon in production, see README "Database").
+        var connectionString = config.GetConnectionString("Postgres");
         if (string.IsNullOrWhiteSpace(connectionString))
         {
-            throw new InvalidOperationException("SQLiteDefault ConnectionString is not configured.");
+            throw new InvalidOperationException("ConnectionStrings:Postgres is not configured.");
         }
 
-        services.AddSingleton<IDbConnectionFactory>(new SqlLiteConnectionFactory(connectionString));
-        services.AddSingleton<ISessionEmbeddingRepository, SessionEmbeddingRepository>();
+        SqlMapper.AddTypeHandler(new VectorTypeHandler());
+        services.AddSingleton(_ => NpgsqlConnectionFactory.CreateDataSource(connectionString));
+        services.AddSingleton<IDbConnectionFactory, NpgsqlConnectionFactory>();
+        services.AddSingleton<IUserRepository, UserRepository>();
+        services.AddSingleton<IStudyHistoryRepository, StudyHistoryRepository>();
+        services.AddSingleton<ICoachAnswerRepository, CoachAnswerRepository>();
+        services.AddSingleton<ILlmUsageRepository, LlmUsageRepository>();
+
+        services.AddSingleton(TimeProvider.System);
         services.AddSingleton<IEmbeddingService, EmbeddingService>();
         services.AddSingleton<IRagService, RagService>();
+        services.AddSingleton<HistoryInsightService>();
+
+        services.AddSingleton<CoachSaveQueue>();
+        services.AddSingleton<ICoachSaveQueue>(sp => sp.GetRequiredService<CoachSaveQueue>());
+        services.AddHostedService<CoachSaveWorker>();
+
+        services.AddHttpContextAccessor();
+        services.AddScoped<CurrentUser>();
+        services.AddScoped<LlmCostGuard>();
+
+        services.AddHttpClient();
+        services.AddSingleton<IExternalAccountCleanup, RevenueCatCustomerCleanup>();
+        services.AddSingleton<IExternalAccountCleanup, EntraUserCleanup>();
+
+        services.Configure<FeatureOptions>(config.GetSection(FeatureOptions.SectionName));
+        services.Configure<LlmLimitOptions>(config.GetSection(LlmLimitOptions.SectionName));
+        services.Configure<AccountDeletionOptions>(config.GetSection(AccountDeletionOptions.SectionName));
+        services.Configure<BillingOptions>(config.GetSection(BillingOptions.SectionName));
         return services;
     }
 
@@ -36,28 +62,30 @@ public static class CoreServiceCollectionExtensions
         return services;
     }
 
+    /// <summary>
+    /// Entra External ID bearer tokens. Authority, Audience, ValidAudiences
+    /// and ValidIssuer come from the "Authentication" section. Tokens are
+    /// only used when Features:AuthEnabled is true (see CurrentUser).
+    /// </summary>
     public static IServiceCollection AddAuth(this IServiceCollection services, IConfiguration config)
     {
+        var section = config.GetSection("Authentication");
         services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
             .AddJwtBearer(options =>
             {
-                options.Authority = config["Authentication:Authority"]
+                options.Authority = section["Authority"]
                     ?? throw new InvalidOperationException("Authentication:Authority is missing");
-                options.Audience = config["Authentication:Audience"]
+                options.Audience = section["Audience"]
                     ?? throw new InvalidOperationException("Authentication:Audience is missing");
 
-                // Keep JWT claim names such as "sub" unchanged.
+                // Keep JWT claim names such as "oid" unchanged.
                 options.MapInboundClaims = false;
 
+                var audiences = section.GetSection("ValidAudiences").Get<string[]>();
                 options.TokenValidationParameters = new TokenValidationParameters
                 {
-                    ValidAudiences = new[]
-                    {
-                        "cb0e6c89-9f41-4246-961c-e3dc7e2a1580",
-                        "api://cb0e6c89-9f41-4246-961c-e3dc7e2a1580"
-                    },
-                    //ValidIssuer = "https://nrsdevlangapp.ciamlogin.com/e338544a-d3eb-47c5-a834-6c82364c3822/v2.0"
-                    ValidIssuer = "https://e338544a-d3eb-47c5-a834-6c82364c3822.ciamlogin.com/e338544a-d3eb-47c5-a834-6c82364c3822/v2.0"
+                    ValidAudiences = audiences is { Length: > 0 } ? audiences : null,
+                    ValidIssuer = section["ValidIssuer"],
                 };
             });
 
