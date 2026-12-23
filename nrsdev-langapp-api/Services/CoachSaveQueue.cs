@@ -33,17 +33,24 @@ public sealed class CoachSaveWorker(CoachSaveQueue queue, IRagService rag, ILogg
 {
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        await foreach (var job in queue.Reader.ReadAllAsync(stoppingToken))
+        try
         {
-            try
+            await foreach (var job in queue.Reader.ReadAllAsync(stoppingToken))
             {
-                await rag.SaveAsync(job.UserId, job.App, job.TargetLanguage, job.Results, job.Embeddings, stoppingToken);
+                try
+                {
+                    await rag.SaveAsync(job.UserId, job.App, job.TargetLanguage, job.Results, job.Embeddings, stoppingToken);
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException)
+                {
+                    // Losing one session's answers only makes later coaching a bit less informed.
+                    logger.LogError(ex, "Could not save {Count} coach answers", job.Results.Count);
+                }
             }
-            catch (Exception ex) when (ex is not OperationCanceledException)
-            {
-                // Losing one session's answers only makes later coaching a bit less informed.
-                logger.LogError(ex, "Could not save {Count} coach answers", job.Results.Count);
-            }
+        }
+        catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+        {
+            // The host is stopping: a normal exit, not an error.
         }
     }
 }

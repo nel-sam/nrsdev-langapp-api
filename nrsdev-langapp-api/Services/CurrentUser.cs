@@ -32,8 +32,8 @@ public sealed class CurrentUser(
         {
             _user = await users.GetOrCreateAsync(
                 oid,
-                principal.FindFirst("email")?.Value ?? principal.FindFirst("preferred_username")?.Value,
-                principal.FindFirst("name")?.Value,
+                RealEmail(principal.FindFirst("email")?.Value) ?? RealEmail(principal.FindFirst("preferred_username")?.Value),
+                RealName(principal.FindFirst("name")?.Value),
                 principal.FindFirst("idp")?.Value,
                 ct);
         }
@@ -41,6 +41,21 @@ public sealed class CurrentUser(
         _resolved = true;
         return _user;
     }
+
+    /// <summary>
+    /// Null for the stand-in Entra uses when it has no address: a user principal
+    /// name in the tenant's own domain, like "{oid}@tenant.onmicrosoft.com".
+    /// </summary>
+    public static string? RealEmail(string? value) =>
+        string.IsNullOrWhiteSpace(value) || value.EndsWith(".onmicrosoft.com", StringComparison.OrdinalIgnoreCase)
+            ? null
+            : value;
+
+    /// <summary>Null for "unknown", the name Entra gives accounts whose sign-up didn't ask for one.</summary>
+    public static string? RealName(string? value) =>
+        string.IsNullOrWhiteSpace(value) || value.Equals("unknown", StringComparison.OrdinalIgnoreCase)
+            ? null
+            : value;
 
     /// <summary>The user, in a route behind <c>RequireUser()</c>, which made sure there is one.</summary>
     public async Task<AppUser> GetRequiredAsync(CancellationToken ct = default) =>
