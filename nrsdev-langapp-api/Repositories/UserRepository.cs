@@ -2,6 +2,7 @@ using Dapper;
 using Data;
 using Interfaces;
 using Models;
+using Npgsql;
 
 namespace Repositories;
 
@@ -9,8 +10,7 @@ public sealed class UserRepository(IDbConnectionFactory factory) : IUserReposito
 {
     private const string Columns = """
         id AS Id, auth_user_id AS AuthUserId, email AS Email, display_name AS DisplayName,
-        identity_provider AS IdentityProvider, is_pro AS IsPro, pro_expires_at AS ProExpiresAt,
-        created_at AS CreatedAt
+        identity_provider AS IdentityProvider, created_at AS CreatedAt
         """;
 
     // Npgsql reads timestamptz as a UTC DateTime.
@@ -21,14 +21,13 @@ public sealed class UserRepository(IDbConnectionFactory factory) : IUserReposito
         public string? Email { get; init; }
         public string? DisplayName { get; init; }
         public string? IdentityProvider { get; init; }
-        public bool IsPro { get; init; }
-        public DateTime? ProExpiresAt { get; init; }
         public DateTime CreatedAt { get; init; }
+    }
 
-        public AppUser ToUser() => new(
-            Id, AuthUserId, Email, DisplayName, IdentityProvider, IsPro,
-            ProExpiresAt is { } expires ? new DateTimeOffset(expires, TimeSpan.Zero) : null,
-            new DateTimeOffset(CreatedAt, TimeSpan.Zero));
+    private sealed class ProRow
+    {
+        public string App { get; init; } = "";
+        public DateTime? ExpiresAt { get; init; }
     }
 
     public async Task<AppUser?> GetByAuthUserIdAsync(string authUserId, CancellationToken ct = default)
@@ -37,7 +36,7 @@ public sealed class UserRepository(IDbConnectionFactory factory) : IUserReposito
         var row = await connection.QuerySingleOrDefaultAsync<Row>(new CommandDefinition(
             $"SELECT {Columns} FROM users WHERE auth_user_id = @authUserId",
             new { authUserId }, cancellationToken: ct));
-        return row?.ToUser();
+        return row is null ? null : await WithProAsync(connection, row, ct);
     }
 
     public async Task<AppUser> GetOrCreateAsync(string authUserId, string? email, string? displayName, string? identityProvider, CancellationToken ct = default)
@@ -54,15 +53,26 @@ public sealed class UserRepository(IDbConnectionFactory factory) : IUserReposito
             RETURNING {Columns}
             """,
             new { authUserId, email, displayName, identityProvider }, cancellationToken: ct));
-        return row.ToUser();
+        return await WithProAsync(connection, row, ct);
     }
 
-    public async Task SetProAsync(Guid userId, bool isPro, DateTimeOffset? expiresAt, CancellationToken ct = default)
+    public async Task SetProAsync(Guid userId, string app, DateTimeOffset? expiresAt, CancellationToken ct = default)
     {
         await using var connection = await factory.OpenAsync(ct);
         await connection.ExecuteAsync(new CommandDefinition(
-            "UPDATE users SET is_pro = @isPro, pro_expires_at = @expiresAt WHERE id = @userId",
-            new { userId, isPro, expiresAt = expiresAt?.UtcDateTime }, cancellationToken: ct));
+            """
+            INSERT INTO user_pro (user_id, app, expires_at) VALUES (@userId, @app, @expiresAt)
+            ON CONFLICT (user_id, app) DO UPDATE SET expires_at = EXCLUDED.expires_at
+            """,
+            new { userId, app = app.ToLowerInvariant(), expiresAt = expiresAt?.UtcDateTime }, cancellationToken: ct));
+    }
+
+    public async Task EndProAsync(Guid userId, string app, CancellationToken ct = default)
+    {
+        await using var connection = await factory.OpenAsync(ct);
+        await connection.ExecuteAsync(new CommandDefinition(
+            "DELETE FROM user_pro WHERE user_id = @userId AND app = @app",
+            new { userId, app = app.ToLowerInvariant() }, cancellationToken: ct));
     }
 
     public async Task DeleteAsync(Guid userId, CancellationToken ct = default)
@@ -70,5 +80,16 @@ public sealed class UserRepository(IDbConnectionFactory factory) : IUserReposito
         await using var connection = await factory.OpenAsync(ct);
         await connection.ExecuteAsync(new CommandDefinition(
             "DELETE FROM users WHERE id = @userId", new { userId }, cancellationToken: ct));
+    }
+
+    private static async Task<AppUser> WithProAsync(NpgsqlConnection connection, Row row, CancellationToken ct)
+    {
+        var pro = await connection.QueryAsync<ProRow>(new CommandDefinition(
+            "SELECT app AS App, expires_at AS ExpiresAt FROM user_pro WHERE user_id = @Id",
+            new { row.Id }, cancellationToken: ct));
+        return new AppUser(
+            row.Id, row.AuthUserId, row.Email, row.DisplayName, row.IdentityProvider,
+            pro.ToDictionary(p => p.App, p => p.ExpiresAt is { } at ? new DateTimeOffset(at, TimeSpan.Zero) : (DateTimeOffset?)null),
+            new DateTimeOffset(row.CreatedAt, TimeSpan.Zero));
     }
 }

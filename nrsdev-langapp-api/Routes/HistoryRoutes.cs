@@ -11,8 +11,9 @@ public sealed record AddEventsRequest(string App, List<StudyEventDto> Events);
 public sealed record BaselineRequest(string App, string Book, List<StudyBaselineItem> Items);
 
 /// <summary>
-/// A logged-in user's drill results, saved after each exercise session and
-/// read back to restore progress on another device.
+/// A user's drill results, saved after each exercise session and read back
+/// to restore progress on another device. Saving and reading need cloud
+/// history (<see cref="FeatureOptions.CloudHistoryFor"/>); deleting doesn't.
 /// </summary>
 public static class HistoryRoutes
 {
@@ -27,7 +28,7 @@ public static class HistoryRoutes
 
         // Safe to retry: events saved before are skipped by their id.
         group.MapPost("/events", async (AddEventsRequest request, CurrentUser currentUser, IStudyHistoryRepository history,
-            IOptions<StudyMixOptions> apps, TimeProvider time, CancellationToken ct) =>
+            IOptions<StudyMixOptions> apps, IOptionsSnapshot<FeatureOptions> features, TimeProvider time, CancellationToken ct) =>
         {
             var errors = ValidateApp(request.App, apps.Value);
             var latest = time.GetUtcNow().AddDays(1);
@@ -40,6 +41,7 @@ public static class HistoryRoutes
             if (errors.Count > 0) return Results.ValidationProblem(errors);
 
             var user = await currentUser.GetRequiredAsync(ct);
+            if (!features.Value.CloudHistoryFor(user, request.App, time.GetUtcNow())) return ProOnly();
             var added = await history.AddEventsAsync(user.Id, request.App.ToLowerInvariant(), events, ct);
             return Results.Ok(new { added });
         });
@@ -47,7 +49,7 @@ public static class HistoryRoutes
         // The progress a phone had before its first upload. Only accepted while
         // nothing is saved for the book, so a second phone can't overwrite it.
         group.MapPut("/baseline", async (BaselineRequest request, CurrentUser currentUser, IStudyHistoryRepository history,
-            IOptions<StudyMixOptions> apps, CancellationToken ct) =>
+            IOptions<StudyMixOptions> apps, IOptionsSnapshot<FeatureOptions> features, TimeProvider time, CancellationToken ct) =>
         {
             var errors = ValidateApp(request.App, apps.Value);
             if (!ValidKey(request.Book)) errors["book"] = ["Required."];
@@ -61,6 +63,7 @@ public static class HistoryRoutes
             if (errors.Count > 0) return Results.ValidationProblem(errors);
 
             var user = await currentUser.GetRequiredAsync(ct);
+            if (!features.Value.CloudHistoryFor(user, request.App, time.GetUtcNow())) return ProOnly();
             var app = request.App.ToLowerInvariant();
             if (await history.HasBookAsync(user.Id, app, request.Book, ct))
             {
@@ -72,12 +75,13 @@ public static class HistoryRoutes
         });
 
         group.MapGet("/", async (string app, CurrentUser currentUser, IStudyHistoryRepository history,
-            IOptions<StudyMixOptions> apps, CancellationToken ct) =>
+            IOptions<StudyMixOptions> apps, IOptionsSnapshot<FeatureOptions> features, TimeProvider time, CancellationToken ct) =>
         {
             var errors = ValidateApp(app, apps.Value);
             if (errors.Count > 0) return Results.ValidationProblem(errors);
 
             var user = await currentUser.GetRequiredAsync(ct);
+            if (!features.Value.CloudHistoryFor(user, app, time.GetUtcNow())) return ProOnly();
             var appName = app.ToLowerInvariant();
             return Results.Ok(new StudyHistoryDto(
                 await history.GetBaselinesAsync(user.Id, appName, ct),
@@ -85,6 +89,7 @@ public static class HistoryRoutes
         });
 
         // "Start over": the history of one app, or of every app without ?app=.
+        // Open to everyone, Pro or not: it's their data.
         group.MapDelete("/", async (string? app, CurrentUser currentUser, IStudyHistoryRepository history,
             IOptions<StudyMixOptions> apps, CancellationToken ct) =>
         {
@@ -99,6 +104,10 @@ public static class HistoryRoutes
             return Results.NoContent();
         });
     }
+
+    /// <summary>Cloud history is a Pro feature; others keep it on the phone.</summary>
+    private static IResult ProOnly() =>
+        Results.Problem("Saving history on the server is a Pro feature.", statusCode: StatusCodes.Status403Forbidden);
 
     private static Dictionary<string, string[]> ValidateApp(string? app, StudyMixOptions apps) =>
         string.IsNullOrWhiteSpace(app) || !apps.ContainsKey(app)

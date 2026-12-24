@@ -139,5 +139,62 @@ public sealed class HistoryRoutesTests
         Assert.Empty(api.History.Events);
     }
 
+    [Fact]
+    public async Task CloudHistory_IsProOnly_WhenRequired()
+    {
+        using var api = new ApiFactory(new() { ["Features:RequireProForHistory"] = "true" });
+        var client = api.ClientFor("free");
+        var baseline = new
+        {
+            app = "nalelu", book = "kanji",
+            items = new[] { new StudyBaselineItem("日", 1, "p", null) },
+        };
+
+        Assert.Equal(HttpStatusCode.Forbidden, (await client.PostAsJsonAsync("/api/history/events", Events("nalelu", Event()))).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await client.PutAsJsonAsync("/api/history/baseline", baseline)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await client.GetAsync("/api/history?app=nalelu")).StatusCode);
+        Assert.Empty(api.History.Events);
+        Assert.Empty(api.History.Baselines);
+    }
+
+    [Fact]
+    public async Task ProUser_SavesHistory_WhenProIsRequired()
+    {
+        using var api = new ApiFactory(new() { ["Features:RequireProForHistory"] = "true" });
+        var user = await api.Users.GetOrCreateAsync("pro", null, null, null);
+        await api.Users.SetProAsync(user.Id, "nalelu", DateTimeOffset.UtcNow.AddDays(30));
+
+        var response = await api.ClientFor("pro").PostAsJsonAsync("/api/history/events", Events("nalelu", Event()));
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Single(api.History.Events);
+    }
+
+    [Fact]
+    public async Task ProInAnotherApp_DoesNotSaveHistory()
+    {
+        using var api = new ApiFactory(new() { ["Features:RequireProForHistory"] = "true" });
+        var user = await api.Users.GetOrCreateAsync("pro", null, null, null);
+        await api.Users.SetProAsync(user.Id, "handrills", null);
+
+        var response = await api.ClientFor("pro").PostAsJsonAsync("/api/history/events", Events("nalelu", Event()));
+
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+        Assert.Empty(api.History.Events);
+    }
+
+    [Fact]
+    public async Task LapsedPro_CanStillDeleteHistory()
+    {
+        using var api = new ApiFactory(new() { ["Features:RequireProForHistory"] = "true" });
+        var user = await api.Users.GetOrCreateAsync("lapsed", null, null, null);
+        await api.History.AddEventsAsync(user.Id, "nalelu", [Event()]);
+
+        var response = await api.ClientFor("lapsed").DeleteAsync("/api/history?app=nalelu");
+
+        Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
+        Assert.Empty(api.History.Events);
+    }
+
     private sealed record AddedResponse(int Added);
 }

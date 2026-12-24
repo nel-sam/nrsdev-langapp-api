@@ -14,11 +14,45 @@ public sealed class AccountRoutesTests
     {
         using var api = new ApiFactory();
 
-        var me = await api.ClientFor("user_1").GetFromJsonAsync<JsonElement>("/api/me");
+        var me = await api.ClientFor("user_1").GetFromJsonAsync<JsonElement>("/api/me?app=nalelu");
 
         Assert.Equal("Test User", me.GetProperty("displayName").GetString());
         Assert.False(me.GetProperty("isPro").GetBoolean());
+        Assert.True(me.GetProperty("historySync").GetBoolean()); // Pro isn't required by default
         Assert.Single(api.Users.Users);
+    }
+
+    [Fact]
+    public async Task Me_HistorySync_FollowsPro_WhenRequired()
+    {
+        using var api = new ApiFactory(new() { ["Features:RequireProForHistory"] = "true" });
+        var pro = await api.Users.GetOrCreateAsync("pro", null, null, null);
+        await api.Users.SetProAsync(pro.Id, "nalelu", null);
+
+        var free = await api.ClientFor("free").GetFromJsonAsync<JsonElement>("/api/me?app=nalelu");
+        var paid = await api.ClientFor("pro").GetFromJsonAsync<JsonElement>("/api/me?app=nalelu");
+
+        Assert.False(free.GetProperty("historySync").GetBoolean());
+        Assert.True(paid.GetProperty("historySync").GetBoolean());
+    }
+
+    [Fact]
+    public async Task Me_Pro_IsPerApp()
+    {
+        using var api = new ApiFactory(new() { ["Features:RequireProForHistory"] = "true" });
+        var user = await api.Users.GetOrCreateAsync("user_1", null, null, null);
+        await api.Users.SetProAsync(user.Id, "nalelu", null);
+        var client = api.ClientFor("user_1");
+
+        var nalelu = await client.GetFromJsonAsync<JsonElement>("/api/me?app=nalelu");
+        var handrills = await client.GetFromJsonAsync<JsonElement>("/api/me?app=handrills");
+        var noApp = await client.GetFromJsonAsync<JsonElement>("/api/me");
+
+        Assert.True(nalelu.GetProperty("isPro").GetBoolean());
+        Assert.True(nalelu.GetProperty("historySync").GetBoolean());
+        Assert.False(handrills.GetProperty("isPro").GetBoolean());
+        Assert.False(handrills.GetProperty("historySync").GetBoolean());
+        Assert.False(noApp.GetProperty("isPro").GetBoolean());
     }
 
     [Fact]
@@ -75,9 +109,10 @@ public sealed class AccountRoutesTests
         Assert.Single(api.Users.Users); // so the user can try again
     }
 
-    private static HttpRequestMessage Webhook(string type, string userId = "user_1", string auth = "Bearer webhook-secret", long? expiresMs = null)
+    private static HttpRequestMessage Webhook(string type, string userId = "user_1", string auth = "Bearer webhook-secret",
+        long? expiresMs = null, string app = "nalelu")
     {
-        var request = new HttpRequestMessage(HttpMethod.Post, "/api/billing/revenuecat")
+        var request = new HttpRequestMessage(HttpMethod.Post, $"/api/billing/revenuecat/{app}")
         {
             Content = JsonContent.Create(new
             {
@@ -101,13 +136,36 @@ public sealed class AccountRoutesTests
         var client = api.ClientFor(null);
 
         (await client.SendAsync(Webhook("INITIAL_PURCHASE"))).EnsureSuccessStatusCode();
-        Assert.True(api.Users.Users["user_1"].IsProAt(DateTimeOffset.UtcNow));
+        Assert.True(api.Users.Users["user_1"].IsProAt("nalelu", DateTimeOffset.UtcNow));
 
         (await client.SendAsync(Webhook("CANCELLATION"))).EnsureSuccessStatusCode();
-        Assert.True(api.Users.Users["user_1"].IsProAt(DateTimeOffset.UtcNow)); // until it expires
+        Assert.True(api.Users.Users["user_1"].IsProAt("nalelu", DateTimeOffset.UtcNow)); // until it expires
 
         (await client.SendAsync(Webhook("EXPIRATION"))).EnsureSuccessStatusCode();
-        Assert.False(api.Users.Users["user_1"].IsProAt(DateTimeOffset.UtcNow));
+        Assert.False(api.Users.Users["user_1"].IsProAt("nalelu", DateTimeOffset.UtcNow));
+    }
+
+    [Fact]
+    public async Task Webhook_GrantsPro_OnlyInItsApp()
+    {
+        using var api = new ApiFactory();
+        var client = api.ClientFor(null);
+
+        (await client.SendAsync(Webhook("INITIAL_PURCHASE", app: "handrills"))).EnsureSuccessStatusCode();
+
+        Assert.True(api.Users.Users["user_1"].IsProAt("handrills", DateTimeOffset.UtcNow));
+        Assert.False(api.Users.Users["user_1"].IsProAt("nalelu", DateTimeOffset.UtcNow));
+    }
+
+    [Fact]
+    public async Task Webhook_ForAnUnknownApp_IsNotFound()
+    {
+        using var api = new ApiFactory();
+
+        var response = await api.ClientFor(null).SendAsync(Webhook("INITIAL_PURCHASE", app: "duolingo"));
+
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+        Assert.Empty(api.Users.Users);
     }
 
     [Fact]
@@ -136,7 +194,7 @@ public sealed class AccountRoutesTests
     {
         using var api = new ApiFactory();
         var user = await api.Users.GetOrCreateAsync("user_1", null, null, null);
-        await api.Users.SetProAsync(user.Id, true, null);
+        await api.Users.SetProAsync(user.Id, "nalelu", null);
 
         var config = await api.ClientFor("user_1").GetFromJsonAsync<JsonElement>("/api/config?app=nalelu");
 
@@ -146,11 +204,24 @@ public sealed class AccountRoutesTests
     }
 
     [Fact]
+    public async Task Pro_InAnotherApp_DoesNotUnlockPremium()
+    {
+        using var api = new ApiFactory();
+        var user = await api.Users.GetOrCreateAsync("user_1", null, null, null);
+        await api.Users.SetProAsync(user.Id, "navika", null);
+
+        var config = await api.ClientFor("user_1").GetFromJsonAsync<JsonElement>("/api/config?app=nalelu");
+
+        Assert.False(config.GetProperty("isPro").GetBoolean());
+        Assert.False(config.GetProperty("enablePremiumLevels").GetBoolean());
+    }
+
+    [Fact]
     public async Task Config_WhileAuthIsOff_IsFree_EvenForPro()
     {
         using var api = new ApiFactory(new() { ["Features:AuthEnabled"] = "false" });
         var user = await api.Users.GetOrCreateAsync("user_1", null, null, null);
-        await api.Users.SetProAsync(user.Id, true, null);
+        await api.Users.SetProAsync(user.Id, "nalelu", null);
 
         var response = await api.ClientFor("user_1").GetAsync("/api/config");
 

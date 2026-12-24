@@ -14,10 +14,16 @@ public sealed class FeatureOptions
     public bool AuthEnabled { get; set; }
 
     /// <summary>
-    /// When true only Pro users get coaching that uses their history. When
-    /// false every logged-in user does (until Pro can be bought).
+    /// When true only Pro users keep history on the server: drill results
+    /// uploaded and restored, coach answers saved, and coaching that uses
+    /// them. Others keep their history on the phone. When false every
+    /// logged-in user does (until Pro can be bought). Deleting history is
+    /// always allowed.
     /// </summary>
     public bool RequireProForHistory { get; set; }
+
+    /// <summary>Whether <paramref name="user"/> keeps the history of <paramref name="app"/> on the server.</summary>
+    public bool CloudHistoryFor(AppUser user, string? app, DateTimeOffset now) => !RequireProForHistory || user.IsProAt(app, now);
 }
 
 /// <summary>LLM cost limits, the "Llm" configuration section.</summary>
@@ -57,8 +63,17 @@ public sealed class AccountDeletionOptions
     /// </summary>
     public string? ClerkSecretKey { get; set; }
 
-    /// <summary>RevenueCat secret API key (sk_...), to delete the customer. Unset: skipped.</summary>
-    public string? RevenueCatSecretKey { get; set; }
+    /// <summary>
+    /// RevenueCat v2 secret API key (sk_...) of each app's project, by app
+    /// name, with only "Customers: Read & Write", to delete the customer
+    /// there. An app without a key is skipped.
+    /// </summary>
+    public Dictionary<string, string> RevenueCatSecretKeys { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// RevenueCat project id (proj...) of each app, by app name. Not a secret.
+    /// </summary>
+    public Dictionary<string, string> RevenueCatProjectIds { get; set; } = new(StringComparer.OrdinalIgnoreCase);
 }
 
 /// <summary>The "Billing" section.</summary>
@@ -66,7 +81,10 @@ public sealed class BillingOptions
 {
     public const string SectionName = "Billing";
 
-    /// <summary>The Authorization header value RevenueCat sends with every webhook.</summary>
+    /// <summary>
+    /// The Authorization header value RevenueCat sends with every webhook.
+    /// The same value in each app's project.
+    /// </summary>
     public string? RevenueCatWebhookAuth { get; set; }
 
     /// <summary>The RevenueCat entitlement that means Pro.</summary>

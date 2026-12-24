@@ -52,7 +52,7 @@ public static class ConfigRoutes
             TimeProvider time, CancellationToken ct) =>
         {
             var user = await currentUser.GetAsync(ct);
-            return GetConfig(app, studyMixes.Value, currentUser.AuthEnabled, user?.IsProAt(time.GetUtcNow()));
+            return GetConfig(app, studyMixes.Value, currentUser.AuthEnabled, user?.IsProAt(app, time.GetUtcNow()));
         });
     }
 

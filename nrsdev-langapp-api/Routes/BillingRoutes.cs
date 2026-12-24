@@ -18,6 +18,8 @@ public sealed record RevenueCatEvent(
 /// <summary>
 /// RevenueCat tells the API when Pro starts, renews or ends. The API trusts
 /// only this, never the app, for Pro. app_user_id is the Clerk user id.
+/// Pro is bought per app: each app has its own RevenueCat project, whose
+/// webhook URL ends with the app's name.
 /// </summary>
 public static class BillingRoutes
 {
@@ -26,9 +28,9 @@ public static class BillingRoutes
 
     public static void MapBillingRoutes(this IEndpointRouteBuilder app)
     {
-        app.MapPost("/billing/revenuecat", async (HttpContext context, RevenueCatWebhook webhook,
+        app.MapPost("/billing/revenuecat/{appName}", async (string appName, HttpContext context, RevenueCatWebhook webhook,
             IOptionsSnapshot<FeatureOptions> features, IOptionsSnapshot<BillingOptions> billing,
-            IUserRepository users, CancellationToken ct) =>
+            IOptions<StudyMixOptions> apps, IUserRepository users, CancellationToken ct) =>
         {
             // RevenueCat retries failed webhooks, so nothing is lost while auth is off.
             if (!features.Value.AuthEnabled) return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
@@ -39,6 +41,9 @@ public static class BillingRoutes
                 return Results.Unauthorized();
             }
 
+            // A typo in a project's webhook URL fails loudly, and RevenueCat retries.
+            if (!apps.Value.ContainsKey(appName)) return Results.NotFound();
+
             var e = webhook.Event;
             if (e?.Type is null || string.IsNullOrEmpty(e.AppUserId)) return Results.Ok();
             if (e.EntitlementIds is { } ids && !ids.Contains(billing.Value.ProEntitlement)) return Results.Ok();
@@ -47,12 +52,12 @@ public static class BillingRoutes
             if (Grants.Contains(e.Type))
             {
                 var user = await users.GetOrCreateAsync(e.AppUserId, null, null, null, ct);
-                await users.SetProAsync(user.Id, true, expires, ct);
+                await users.SetProAsync(user.Id, appName, expires, ct);
             }
             else if (e.Type == "EXPIRATION")
             {
                 var user = await users.GetByAuthUserIdAsync(e.AppUserId, ct);
-                if (user is not null) await users.SetProAsync(user.Id, false, expires, ct);
+                if (user is not null) await users.EndProAsync(user.Id, appName, ct);
             }
             // CANCELLATION and BILLING_ISSUE keep Pro until it expires; TEST and others need nothing.
             return Results.Ok();

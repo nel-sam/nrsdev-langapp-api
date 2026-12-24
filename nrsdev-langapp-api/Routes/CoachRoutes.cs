@@ -13,9 +13,9 @@ public static class CoachRoutes
 {
     public static void MapCoachRoutes(this IEndpointRouteBuilder app)
     {
-        // Anyone can be coached. A logged-in user's answers are saved for later
-        // sessions; their history is used too when they are Pro (or when
-        // Features:RequireProForHistory is off).
+        // Anyone can be coached. A user with cloud history (Pro in this app, or anyone
+        // logged in while Features:RequireProForHistory is off) gets their
+        // history used, and their answers saved for later sessions.
         app.MapPost("/coach/analyze", async (
             CoachRequest request,
             CurrentUser currentUser,
@@ -32,12 +32,12 @@ public static class CoachRoutes
         {
             if (Validate(request, apps.Value, limits.Value) is { } invalid) return invalid;
 
+            var app = request.App.ToLowerInvariant();
             var user = await currentUser.GetAsync(ct);
-            var isPro = user?.IsProAt(time.GetUtcNow()) ?? false;
+            var isPro = user?.IsProAt(app, time.GetUtcNow()) ?? false;
             if (await costGuard.CheckAsync(user, isPro, ct) is { } refused) return refused;
 
-            var app = request.App.ToLowerInvariant();
-            var historyUser = user is not null && (isPro || !features.Value.RequireProForHistory) ? user : null;
+            var historyUser = user is not null && features.Value.CloudHistoryFor(user, app, time.GetUtcNow()) ? user : null;
 
             IReadOnlyList<float[]>? embeddings = null;
             IReadOnlyList<AnswerWithHistory> similar = [];
@@ -60,9 +60,9 @@ public static class CoachRoutes
 
             await costGuard.RecordAsync(user, result.TokensUsed, ct);
 
-            if (user is not null)
+            if (historyUser is not null)
             {
-                saveQueue.TryEnqueue(new CoachSaveJob(user.Id, app, request.TargetLanguage, request.Results, embeddings));
+                saveQueue.TryEnqueue(new CoachSaveJob(historyUser.Id, app, request.TargetLanguage, request.Results, embeddings));
             }
 
             return Results.Ok(result);

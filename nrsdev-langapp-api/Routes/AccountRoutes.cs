@@ -1,5 +1,7 @@
 using Extensions;
 using Interfaces;
+using Microsoft.Extensions.Options;
+using Models;
 using Services;
 
 namespace Routes;
@@ -10,15 +12,21 @@ public static class AccountRoutes
     {
         var group = app.MapGroup("/me").RequireUser().RequireRateLimiting(RateLimitPolicies.User);
 
-        group.MapGet("/", async (CurrentUser currentUser, TimeProvider time, CancellationToken ct) =>
+        // Pro is bought per app, so isPro and historySync are for ?app=
+        // (false without it).
+        group.MapGet("/", async (string? app, CurrentUser currentUser, IOptionsSnapshot<FeatureOptions> features,
+            TimeProvider time, CancellationToken ct) =>
         {
             var user = await currentUser.GetRequiredAsync(ct);
+            var now = time.GetUtcNow();
             return Results.Ok(new
             {
                 user.DisplayName,
                 user.Email,
-                isPro = user.IsProAt(time.GetUtcNow()),
-                user.ProExpiresAt,
+                isPro = user.IsProAt(app, now),
+                proExpiresAt = user.ProExpiresAt(app),
+                // Whether the app uploads and restores history for this user.
+                historySync = app is not null && features.Value.CloudHistoryFor(user, app, now),
             });
         });
 

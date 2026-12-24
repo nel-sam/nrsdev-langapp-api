@@ -1,0 +1,13 @@
+{
+  "name": "langapps-e2e",
+  "private": true,
+  "type": "module",
+  "description": "End-to-end test of login, history sync and account deletion against the Clerk dev instance and the local API.",
+  "scripts": {
+    "e2e": "./run.sh"
+  },
+  "devDependencies": {
+    "@clerk/testing": "^2.3.22",
+    "playwright": "^1.66.1"
+  }
+}

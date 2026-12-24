@@ -12,7 +12,11 @@ public interface IUserRepository
     /// </summary>
     Task<AppUser> GetOrCreateAsync(string authUserId, string? email, string? displayName, string? identityProvider, CancellationToken ct = default);
 
-    Task SetProAsync(Guid userId, bool isPro, DateTimeOffset? expiresAt, CancellationToken ct = default);
+    /// <summary>Gives Pro in <paramref name="app"/> until <paramref name="expiresAt"/> (null: no end).</summary>
+    Task SetProAsync(Guid userId, string app, DateTimeOffset? expiresAt, CancellationToken ct = default);
+
+    /// <summary>Ends Pro in <paramref name="app"/>.</summary>
+    Task EndProAsync(Guid userId, string app, CancellationToken ct = default);
 
     /// <summary>Deletes the user and, by cascade, all of their data.</summary>
     Task DeleteAsync(Guid userId, CancellationToken ct = default);

@@ -73,7 +73,7 @@ public sealed class CoachRoutesTests
         using var api = new ApiFactory(new() { ["Features:RequireProForHistory"] = "true" });
         var free = await api.Users.GetOrCreateAsync("free", null, null, null);
         var pro = await api.Users.GetOrCreateAsync("pro", null, null, null);
-        await api.Users.SetProAsync(pro.Id, true, DateTimeOffset.UtcNow.AddDays(30));
+        await api.Users.SetProAsync(pro.Id, "nalelu", DateTimeOffset.UtcNow.AddDays(30));
         foreach (var user in new[] { free, pro })
             await api.History.AddEventsAsync(user.Id, "nalelu", [new StudyEventDto(Guid.NewGuid(), "kanji", "猫", "c", DateTimeOffset.UtcNow.AddHours(-1))]);
 
@@ -82,7 +82,7 @@ public sealed class CoachRoutesTests
 
         Assert.Equal("", api.Llm.Calls[0].DrillHistory);
         Assert.NotEqual("", api.Llm.Calls[1].DrillHistory);
-        Assert.Equal(2, api.SaveQueue.Jobs.Count); // Free answers are still saved, for when they go Pro
+        Assert.Single(api.SaveQueue.Jobs); // Free answers stay off the server
     }
 
     [Fact]
@@ -90,7 +90,7 @@ public sealed class CoachRoutesTests
     {
         using var api = new ApiFactory(new() { ["Features:RequireProForHistory"] = "true" });
         var user = await api.Users.GetOrCreateAsync("lapsed", null, null, null);
-        await api.Users.SetProAsync(user.Id, true, DateTimeOffset.UtcNow.AddDays(-1));
+        await api.Users.SetProAsync(user.Id, "nalelu", DateTimeOffset.UtcNow.AddDays(-1));
         await api.History.AddEventsAsync(user.Id, "nalelu", [new StudyEventDto(Guid.NewGuid(), "kanji", "猫", "c", DateTimeOffset.UtcNow.AddHours(-1))]);
 
         (await Analyze(api.ClientFor("lapsed"))).EnsureSuccessStatusCode();
@@ -146,7 +146,7 @@ public sealed class CoachRoutesTests
     {
         using var api = new ApiFactory(new() { ["Llm:FreeDailyAnalyses"] = "1", ["Llm:ProDailyAnalyses"] = "3" });
         var user = await api.Users.GetOrCreateAsync("pro", null, null, null);
-        await api.Users.SetProAsync(user.Id, true, null);
+        await api.Users.SetProAsync(user.Id, "nalelu", null);
         var client = api.ClientFor("pro");
 
         for (var i = 0; i < 3; i++) (await Analyze(client)).EnsureSuccessStatusCode();

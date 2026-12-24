@@ -82,13 +82,18 @@ public sealed class PostgresRepositoryTests : IAsyncLifetime
 
         var created = await users.GetOrCreateAsync("user_1", "a@example.com", "A", "google.com");
         var again = await users.GetOrCreateAsync("user_1", null, "A2", null);
-        await users.SetProAsync(created.Id, true, DateTimeOffset.UtcNow.AddDays(30));
+        await users.SetProAsync(created.Id, "nalelu", DateTimeOffset.UtcNow.AddDays(30));
         var pro = await users.GetByAuthUserIdAsync("user_1");
 
         Assert.Equal(created.Id, again.Id);
         Assert.Equal(("a@example.com", "A2"), (again.Email, again.DisplayName));
         Assert.NotNull(pro);
-        Assert.True(pro.IsProAt(DateTimeOffset.UtcNow));
+        Assert.True(pro.IsProAt("nalelu", DateTimeOffset.UtcNow));
+        Assert.False(pro.IsProAt("handrills", DateTimeOffset.UtcNow));
+
+        await users.EndProAsync(created.Id, "nalelu");
+        var ended = await users.GetByAuthUserIdAsync("user_1");
+        Assert.False(ended?.IsProAt("nalelu", DateTimeOffset.UtcNow));
     }
 
     [PostgresFact]

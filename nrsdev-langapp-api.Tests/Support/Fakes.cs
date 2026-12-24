@@ -15,13 +15,22 @@ public sealed class InMemoryUserRepository : IUserRepository
     public Task<AppUser> GetOrCreateAsync(string authUserId, string? email, string? displayName, string? identityProvider, CancellationToken ct = default) =>
         Task.FromResult(Users.AddOrUpdate(
             authUserId,
-            _ => new AppUser(Guid.NewGuid(), authUserId, email, displayName, identityProvider, false, null, DateTimeOffset.UtcNow),
+            _ => new AppUser(Guid.NewGuid(), authUserId, email, displayName, identityProvider, new Dictionary<string, DateTimeOffset?>(), DateTimeOffset.UtcNow),
             (_, u) => u with { Email = email ?? u.Email, DisplayName = displayName ?? u.DisplayName, IdentityProvider = identityProvider ?? u.IdentityProvider }));
 
-    public Task SetProAsync(Guid userId, bool isPro, DateTimeOffset? expiresAt, CancellationToken ct = default)
+    public Task SetProAsync(Guid userId, string app, DateTimeOffset? expiresAt, CancellationToken ct = default)
     {
         var user = Users.Values.Single(u => u.Id == userId);
-        Users[user.AuthUserId] = user with { IsPro = isPro, ProExpiresAt = expiresAt };
+        Users[user.AuthUserId] = user with { Pro = new Dictionary<string, DateTimeOffset?>(user.Pro) { [app.ToLowerInvariant()] = expiresAt } };
+        return Task.CompletedTask;
+    }
+
+    public Task EndProAsync(Guid userId, string app, CancellationToken ct = default)
+    {
+        var user = Users.Values.Single(u => u.Id == userId);
+        var pro = new Dictionary<string, DateTimeOffset?>(user.Pro);
+        pro.Remove(app.ToLowerInvariant());
+        Users[user.AuthUserId] = user with { Pro = pro };
         return Task.CompletedTask;
     }
 

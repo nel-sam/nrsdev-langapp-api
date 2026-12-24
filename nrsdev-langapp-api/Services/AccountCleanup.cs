@@ -36,7 +36,11 @@ public sealed class ClerkUserCleanup(
     }
 }
 
-/// <summary>Deletes the RevenueCat customer, whose app user id is the Clerk user id.</summary>
+/// <summary>
+/// Deletes the RevenueCat customer, whose app user id is the Clerk user id,
+/// from every app's project, through the v2 API. Each project needs its id
+/// and a v2 secret key with "Customers: Read & Write".
+/// </summary>
 public sealed class RevenueCatCustomerCleanup(
     IHttpClientFactory httpClients,
     IOptions<AccountDeletionOptions> options,
@@ -44,17 +48,29 @@ public sealed class RevenueCatCustomerCleanup(
 {
     public async Task DeleteAsync(string authUserId, CancellationToken ct = default)
     {
-        var key = options.Value.RevenueCatSecretKey;
-        if (string.IsNullOrEmpty(key))
+        var keys = options.Value.RevenueCatSecretKeys;
+        if (keys.Count == 0)
         {
-            logger.LogWarning("AccountDeletion:RevenueCatSecretKey is not configured: RevenueCat customer was not deleted");
+            logger.LogWarning("AccountDeletion:RevenueCatSecretKeys is not configured: RevenueCat customers were not deleted");
             return;
         }
 
-        using var request = new HttpRequestMessage(HttpMethod.Delete, $"https://api.revenuecat.com/v1/subscribers/{Uri.EscapeDataString(authUserId)}");
-        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", key);
-        using var response = await httpClients.CreateClient().SendAsync(request, ct);
+        var client = httpClients.CreateClient();
+        foreach (var (app, key) in keys.Where(k => !string.IsNullOrEmpty(k.Value)))
+        {
+            if (!options.Value.RevenueCatProjectIds.TryGetValue(app, out var projectId) || string.IsNullOrEmpty(projectId))
+            {
+                logger.LogError("AccountDeletion:RevenueCatProjectIds:{App} is not configured: RevenueCat customer {UserId} was not deleted there", app, authUserId);
+                continue;
+            }
 
-        if (response.StatusCode != HttpStatusCode.NotFound) response.EnsureSuccessStatusCode();
+            using var request = new HttpRequestMessage(HttpMethod.Delete,
+                $"https://api.revenuecat.com/v2/projects/{Uri.EscapeDataString(projectId)}/customers/{Uri.EscapeDataString(authUserId)}");
+            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", key);
+            using var response = await client.SendAsync(request, ct);
+
+            // 404: never bought in this app, or already gone.
+            if (response.StatusCode != HttpStatusCode.NotFound) response.EnsureSuccessStatusCode();
+        }
     }
 }

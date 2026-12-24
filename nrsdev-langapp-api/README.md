@@ -26,13 +26,19 @@ The repository tests in `nrsdev-langapp-api.Tests/PostgresRepositoryTests.cs` ru
 ## Accounts, history and limits
 
 - `Features:AuthEnabled` is the kill switch for accounts. When `false`, the API ignores bearer tokens, `/api/config` returns `enableAuth: false`, the apps run as Free, and the account, history and billing routes return 503.
-- `Features:RequireProForHistory`: when `true`, only Pro users get coaching that uses their history.
+- `Features:RequireProForHistory`: when `true`, only users with Pro in the calling app keep history on the server (drill sync, saved coach answers, coaching that uses them). Others keep it on the phone.
 - Accounts are in **Clerk**, application `nrsdev-langapps`, shared by all three apps so one person is one user everywhere. Each app is an OAuth application in it (public client, PKCE) and signs in through the browser with flutter_appauth.
 - `Authentication:Authority` is the Clerk instance's Frontend API URL. Dev: `https://usable-toucan-5530.clerk.accounts.dev` (in `appsettings.Development.json`). Production: the production instance's URL, set as the App Service setting `Authentication__Authority`. The API accepts only OAuth access tokens (`typ: at+jwt`).
-- Users are keyed by the Clerk user id (the token's `sub`). Pro is account-wide. A new user's email and name are read once from Clerk's `/oauth/userinfo`, with the caller's own token.
+- Users are keyed by the Clerk user id (the token's `sub`). Pro is bought per app (table `user_pro`): Pro in nalelu doesn't unlock HanDrills or Navika. `GET /api/me?app=` returns Pro and `historySync` for that app. A new user's email and name are read once from Clerk's `/oauth/userinfo`, with the caller's own token.
 - `Llm:*` sets the coach's cost limits: daily analyses per Free, Pro and anonymous user, anonymous calls per IP per hour, and a global daily token budget.
-- `Billing:RevenueCatWebhookAuth` is the Authorization header RevenueCat sends to `POST /api/billing/revenuecat`.
-- `AccountDeletion:ClerkSecretKey` is the Clerk secret key (`sk_...`), used by `DELETE /api/me` to delete the Clerk user. `AccountDeletion:RevenueCatSecretKey` deletes the RevenueCat customer. Both are secrets: user secrets locally, App Service settings in production.
+- Each app has its own RevenueCat project. Each project's webhook posts to `POST /api/billing/revenuecat/{app}` (`nalelu`, `handrills`, `navika`), with the Authorization header `Billing:RevenueCatWebhookAuth`, the same value in all three projects.
+- `AccountDeletion:ClerkSecretKey` is the Clerk secret key (`sk_...`), used by `DELETE /api/me` to delete the Clerk user. `AccountDeletion:RevenueCatSecretKeys:{app}` holds each project's RevenueCat v2 secret key (`sk_...`) with only "Customers: Read & Write", to delete the customer from every project through the v2 API (App Service: `AccountDeletion__RevenueCatSecretKeys__nalelu`, …). Each project's id (`proj...`) goes in `AccountDeletion:RevenueCatProjectIds:{app}` in `appsettings.json`; it is not a secret. The Clerk and RevenueCat keys are secrets: user secrets locally, App Service settings in production.
+
+## End-to-end test
+
+`e2e/run.sh` (repo root) tests login, history sync and account deletion against the Clerk dev instance, this API and its database. It needs Node, Flutter, and `nrs-flutter-lib` next to this repo (or `E2E_FLUTTER_LIB`). It starts the API when nothing answers at `E2E_API_URL` (default `http://localhost:5030`) and reads the `sk_test_` key from `AccountDeletion:ClerkSecretKey` in user secrets.
+
+Each run creates a throwaway `e2e-…+clerk_test@example.com` user, signs it in through Clerk's real OAuth page in a headless browser, runs `nrs-flutter-lib/test/e2e` with its tokens, and checks that deleting the account removed it from Clerk. A failed run deletes the user and its rows. `node e2e/cleanup.mjs` deletes any `e2e-` users left over.
 
 ## History and why I built the language apps
 
