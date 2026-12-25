@@ -45,6 +45,7 @@ public static class CoreServiceCollectionExtensions
         services.AddHttpClient();
         services.AddSingleton<IExternalAccountCleanup, RevenueCatCustomerCleanup>();
         services.AddSingleton<IExternalAccountCleanup, ClerkUserCleanup>();
+        services.AddSingleton<IProLookup, RevenueCatProLookup>();
 
         services.Configure<FeatureOptions>(config.GetSection(FeatureOptions.SectionName));
         services.Configure<LlmLimitOptions>(config.GetSection(LlmLimitOptions.SectionName));

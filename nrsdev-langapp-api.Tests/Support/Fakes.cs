@@ -188,6 +188,16 @@ public sealed class FakeCleanup : IExternalAccountCleanup
     }
 }
 
+public sealed class FakeProLookup : IProLookup
+{
+    /// <summary>What RevenueCat answers; null means not configured.</summary>
+    public ProStatus? Status { get; set; } = new(false, null);
+    public bool Fail { get; set; }
+
+    public Task<ProStatus?> GetAsync(string app, string authUserId, CancellationToken ct = default) =>
+        Fail ? throw new HttpRequestException("RevenueCat is down") : Task.FromResult(Status);
+}
+
 public sealed class FakeUserProfiles : IUserProfiles
 {
     public UserProfile? Profile { get; set; } = new("test@example.com", "Test User");

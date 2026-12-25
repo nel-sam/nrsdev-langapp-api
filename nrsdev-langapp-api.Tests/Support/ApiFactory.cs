@@ -30,6 +30,7 @@ public sealed class ApiFactory(Dictionary<string, string?>? settings = null) : W
     public RecordingSaveQueue SaveQueue { get; } = new();
     public FakeCleanup Cleanup { get; } = new();
     public FakeUserProfiles Profiles { get; } = new();
+    public FakeProLookup ProLookup { get; } = new();
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
@@ -62,6 +63,7 @@ public sealed class ApiFactory(Dictionary<string, string?>? settings = null) : W
             services.RemoveAll<ICoachSaveQueue>().AddSingleton<ICoachSaveQueue>(SaveQueue);
             services.RemoveAll<IExternalAccountCleanup>().AddSingleton<IExternalAccountCleanup>(Cleanup);
             services.RemoveAll<IUserProfiles>().AddSingleton<IUserProfiles>(Profiles);
+            services.RemoveAll<IProLookup>().AddSingleton<IProLookup>(ProLookup);
 
             services.AddAuthentication(TestAuthHandler.Scheme)
                 .AddScheme<AuthenticationSchemeOptions, TestAuthHandler>(TestAuthHandler.Scheme, null);

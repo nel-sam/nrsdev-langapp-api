@@ -12,12 +12,16 @@ public sealed record RevenueCatWebhook(RevenueCatEvent? Event);
 public sealed record RevenueCatEvent(
     string? Type,
     [property: JsonPropertyName("app_user_id")] string? AppUserId,
+    List<string>? Aliases,
     [property: JsonPropertyName("entitlement_ids")] List<string>? EntitlementIds,
     [property: JsonPropertyName("expiration_at_ms")] long? ExpirationAtMs);
 
 /// <summary>
 /// RevenueCat tells the API when Pro starts, renews or ends. The API trusts
-/// only this, never the app, for Pro. app_user_id is the Clerk user id.
+/// only this, never the app, for Pro. app_user_id is the Clerk user id, or
+/// an anonymous RevenueCat id when Pro was bought before logging in; then a
+/// Clerk id among the aliases counts, and POST /api/me/pro/refresh covers
+/// the rest.
 /// Pro is bought per app: each app has its own RevenueCat project, whose
 /// webhook URL ends with the app's name.
 /// </summary>
@@ -45,18 +49,19 @@ public static class BillingRoutes
             if (!apps.Value.ContainsKey(appName)) return Results.NotFound();
 
             var e = webhook.Event;
-            if (e?.Type is null || string.IsNullOrEmpty(e.AppUserId)) return Results.Ok();
+            var userId = e is null ? null : ClerkUserId(e);
+            if (e?.Type is null || userId is null) return Results.Ok();
             if (e.EntitlementIds is { } ids && !ids.Contains(billing.Value.ProEntitlement)) return Results.Ok();
 
             DateTimeOffset? expires = e.ExpirationAtMs is { } ms ? DateTimeOffset.FromUnixTimeMilliseconds(ms) : null;
             if (Grants.Contains(e.Type))
             {
-                var user = await users.GetOrCreateAsync(e.AppUserId, null, null, null, ct);
+                var user = await users.GetOrCreateAsync(userId, null, null, null, ct);
                 await users.SetProAsync(user.Id, appName, expires, ct);
             }
             else if (e.Type == "EXPIRATION")
             {
-                var user = await users.GetByAuthUserIdAsync(e.AppUserId, ct);
+                var user = await users.GetByAuthUserIdAsync(userId, ct);
                 if (user is not null) await users.EndProAsync(user.Id, appName, ct);
             }
             // CANCELLATION and BILLING_ISSUE keep Pro until it expires; TEST and others need nothing.
@@ -64,6 +69,11 @@ public static class BillingRoutes
         })
         .AllowAnonymous();
     }
+
+    // RevenueCat names a user who has not logged in "$RCAnonymousID:…".
+    private static string? ClerkUserId(RevenueCatEvent e) =>
+        new[] { e.AppUserId }.Concat(e.Aliases ?? [])
+            .FirstOrDefault(id => !string.IsNullOrEmpty(id) && !id.StartsWith("$RCAnonymousID:", StringComparison.Ordinal));
 
     private static bool SameSecret(string given, string expected) =>
         CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes(given), Encoding.UTF8.GetBytes(expected));

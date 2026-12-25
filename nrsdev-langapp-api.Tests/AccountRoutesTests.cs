@@ -109,8 +109,87 @@ public sealed class AccountRoutesTests
         Assert.Single(api.Users.Users); // so the user can try again
     }
 
+    [Fact]
+    public async Task RefreshPro_GrantsPro_RevenueCatKnowsOf()
+    {
+        using var api = new ApiFactory();
+        var expires = DateTimeOffset.UtcNow.AddDays(30);
+        api.ProLookup.Status = new(true, expires);
+
+        var response = await api.ClientFor("user_1").PostAsync("/api/me/pro/refresh?app=nalelu", null);
+
+        response.EnsureSuccessStatusCode();
+        var me = await response.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.True(me.GetProperty("isPro").GetBoolean());
+        var user = Assert.Single(api.Users.Users.Values);
+        Assert.True(user.IsProAt("nalelu", DateTimeOffset.UtcNow));
+        Assert.False(user.IsProAt("handrills", DateTimeOffset.UtcNow));
+    }
+
+    [Fact]
+    public async Task RefreshPro_EndsPro_RevenueCatNoLongerHas()
+    {
+        using var api = new ApiFactory();
+        var user = await api.Users.GetOrCreateAsync("user_1", null, null, null);
+        await api.Users.SetProAsync(user.Id, "nalelu", null);
+
+        var me = await (await api.ClientFor("user_1").PostAsync("/api/me/pro/refresh?app=nalelu", null))
+            .Content.ReadFromJsonAsync<JsonElement>();
+
+        Assert.False(me.GetProperty("isPro").GetBoolean());
+    }
+
+    [Theory]
+    [InlineData("duolingo", false, false, HttpStatusCode.NotFound)]
+    [InlineData("nalelu", true, false, HttpStatusCode.ServiceUnavailable)]
+    [InlineData("nalelu", false, true, HttpStatusCode.BadGateway)]
+    public async Task RefreshPro_Fails_Plainly(string app, bool unconfigured, bool down, HttpStatusCode expected)
+    {
+        using var api = new ApiFactory();
+        if (unconfigured) api.ProLookup.Status = null;
+        api.ProLookup.Fail = down;
+
+        var response = await api.ClientFor("user_1").PostAsync($"/api/me/pro/refresh?app={app}", null);
+
+        Assert.Equal(expected, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task RefreshPro_NeedsALogin()
+    {
+        using var api = new ApiFactory();
+
+        var response = await api.ClientFor(null).PostAsync("/api/me/pro/refresh?app=nalelu", null);
+
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task Webhook_ForAnAnonymousBuyer_CreatesNobody()
+    {
+        using var api = new ApiFactory();
+
+        (await api.ClientFor(null).SendAsync(Webhook("INITIAL_PURCHASE", userId: "$RCAnonymousID:abc")))
+            .EnsureSuccessStatusCode();
+
+        Assert.Empty(api.Users.Users);
+    }
+
+    [Fact]
+    public async Task Webhook_UsesTheClerkIdAmongTheAliases()
+    {
+        using var api = new ApiFactory();
+
+        (await api.ClientFor(null).SendAsync(Webhook("RENEWAL", userId: "$RCAnonymousID:abc",
+            aliases: ["$RCAnonymousID:abc", "user_1"]))).EnsureSuccessStatusCode();
+
+        var user = Assert.Single(api.Users.Users.Values);
+        Assert.Equal("user_1", user.AuthUserId);
+        Assert.True(user.IsProAt("nalelu", DateTimeOffset.UtcNow));
+    }
+
     private static HttpRequestMessage Webhook(string type, string userId = "user_1", string auth = "Bearer webhook-secret",
-        long? expiresMs = null, string app = "nalelu")
+        long? expiresMs = null, string app = "nalelu", string[]? aliases = null)
     {
         var request = new HttpRequestMessage(HttpMethod.Post, $"/api/billing/revenuecat/{app}")
         {
@@ -120,6 +199,7 @@ public sealed class AccountRoutesTests
                 {
                     ["type"] = type,
                     ["app_user_id"] = userId,
+                    ["aliases"] = aliases,
                     ["entitlement_ids"] = new[] { "pro" },
                     ["expiration_at_ms"] = expiresMs ?? DateTimeOffset.UtcNow.AddDays(30).ToUnixTimeMilliseconds(),
                 },
